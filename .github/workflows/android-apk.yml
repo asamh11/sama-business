@@ -53,18 +53,18 @@ jobs:
       - name: Build static web application for Capacitor
         working-directory: web
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           SAMA_BUILD_TARGET: capacitor
         run: |
           if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then
-            echo "::warning::NEXT_PUBLIC_SUPABASE_URL is not configured; this APK will be a UI preview only."
-            export NEXT_PUBLIC_SUPABASE_URL="https://build-placeholder.supabase.co"
+            echo "::error::Supabase URL is missing. Configure NEXT_PUBLIC_SUPABASE_URL in GitHub Actions variables or secrets."
+            exit 1
           fi
           if [ -z "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ] && [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]; then
-            echo "::warning::No public Supabase key is configured; this APK will not connect to the backend."
-            export NEXT_PUBLIC_SUPABASE_ANON_KEY="build-placeholder-public-key"
+            echo "::error::Supabase public key is missing. Configure NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY in GitHub Actions variables or secrets."
+            exit 1
           fi
           npm run build
 
