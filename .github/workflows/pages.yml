@@ -2,7 +2,7 @@ name: Deploy Sama Business to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/update-6-global-platform-v3"]
   workflow_dispatch:
 
 permissions:
