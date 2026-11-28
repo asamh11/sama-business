@@ -125,8 +125,6 @@ begin
       and kind in ('customer','both') and currency=v_inv.currency
     for update;
     if not found then raise exception 'select a customer with the same invoice currency' using errcode='22023'; end if;
-  elsif v_paid < v_inv.total_minor and p_paid_minor='0' and v_inv.total_minor=0 then
-    raise exception 'invalid invoice total' using errcode='22023';
   end if;
 
   if v_paid < 0 then raise exception 'paid amount cannot be negative' using errcode='22023'; end if;
