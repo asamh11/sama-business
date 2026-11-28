@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
 
+# Cancel superseded runs on the same ref to avoid overlapping local Supabase stacks.
+concurrency:
+  group: sama-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core:
     runs-on: ubuntu-latest
