@@ -74,6 +74,9 @@ export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -227,7 +230,9 @@ export default function HomePage() {
       notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
       setAuthLoading(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") setIsPasswordRecovery(false);
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
@@ -287,19 +292,121 @@ export default function HomePage() {
     if (activeOrgId) loadOrgData(activeOrgId);
   }, [activeOrgId, loadOrgData]);
 
+  function authErrorMessage(error: { message: string; code?: string }) {
+    const code = error.code ?? "";
+    const message = error.message.toLowerCase();
+    if (code === "invalid_credentials" || message.includes("invalid login credentials")) {
+      return "البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق منهما ثم حاول مجدداً.";
+    }
+    if (code === "email_not_confirmed" || message.includes("email not confirmed")) {
+      return "لم يتم تأكيد بريدك الإلكتروني بعد. افتح رسالة التأكيد أو أعد إرسالها من هنا.";
+    }
+    if (code === "user_already_exists" || message.includes("already registered")) {
+      return "هذا البريد مسجل مسبقاً. انتقل إلى تسجيل الدخول أو استخدم استعادة كلمة المرور.";
+    }
+    if (code === "too_many_requests" || message.includes("rate limit")) {
+      return "محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة.";
+    }
+    if (message.includes("failed to fetch") || message.includes("network")) {
+      return "تعذر الاتصال بخدمة الدخول. تحقق من الإنترنت وإعدادات ربط Supabase.";
+    }
+    return error.message || "تعذر إكمال عملية المصادقة. حاول مجدداً.";
+  }
+
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) return notify("err", "أدخل البريد الإلكتروني وكلمة المرور.");
     setMsg(null);
     setBusy(true);
-    const fn =
-      authMode === "login"
-        ? supabase.auth.signInWithPassword({ email, password })
-        : supabase.auth.signUp({ email, password });
-    const { error } = await fn;
-    setBusy(false);
-    if (error) return notify("err", error.message);
-    if (authMode === "signup") {
-      notify("ok", "تم إنشاء الحساب بنجاح. إذا لم يدخل تلقائياً، تأكد من إيقاف Confirm email في Supabase أو فعّل بريدك.");
+    try {
+      if (authMode === "login") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
+        if (error) notify("err", authErrorMessage(error));
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) {
+          notify("err", authErrorMessage(error));
+        } else if (data.session) {
+          setUser(data.session.user);
+          notify("ok", "تم إنشاء الحساب وتسجيل الدخول بنجاح.");
+        } else {
+          notify("ok", "تم إنشاء الحساب. أرسلنا رابط تأكيد إلى بريدك الإلكتروني. افتح الرسالة واضغط رابط التأكيد، ثم ارجع إلى التطبيق وسجّل الدخول.");
+          setAuthMode("login");
+        }
+      }
+    } catch (error) {
+      notify("err", error instanceof Error ? authErrorMessage({ message: error.message }) : "حدث خطأ غير متوقع أثناء تسجيل الدخول.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResendConfirmation() {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return notify("err", "أدخل بريدك الإلكتروني أولاً.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (error) notify("err", authErrorMessage(error));
+      else notify("ok", "تم إرسال رسالة تأكيد جديدة إذا كان الحساب بحاجة إلى التأكيد. تحقق من الوارد والرسائل غير المرغوب فيها.");
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر إرسال رسالة التأكيد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotPassword() {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return notify("err", "أدخل بريدك الإلكتروني أولاً.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin,
+      });
+      if (error) notify("err", authErrorMessage(error));
+      else notify("ok", "إذا كان البريد مسجلاً، فستصلك رسالة لاستعادة كلمة المرور. افتح الرابط للعودة إلى التطبيق وتعيين كلمة مرور جديدة.");
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر إرسال رابط الاستعادة.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePasswordUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 8) return notify("err", "يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل.");
+    if (newPassword !== confirmNewPassword) return notify("err", "كلمتا المرور غير متطابقتين.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) notify("err", authErrorMessage(error));
+      else {
+        setIsPasswordRecovery(false);
+        setNewPassword("");
+        setConfirmNewPassword("");
+        setPassword("");
+        notify("ok", "تم تحديث كلمة المرور بنجاح. يمكنك الآن استخدام كلمة المرور الجديدة.");
+      }
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر تحديث كلمة المرور.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -565,7 +672,7 @@ export default function HomePage() {
     return <main className="min-h-screen flex items-center justify-center text-slate-400">جاري التحميل...</main>;
   }
 
-  if (!user) {
+  if (!user || isPasswordRecovery) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
@@ -579,6 +686,8 @@ export default function HomePage() {
             </div>
           </div>
 
+          {!isPasswordRecovery ? (
+            <>
           <div className="grid grid-cols-2 gap-2 mb-5 bg-slate-950 p-1 rounded-xl">
             <button
               type="button"
@@ -636,6 +745,31 @@ export default function HomePage() {
               {busy ? "جاري التنفيذ..." : authMode === "login" ? "دخول إلى النظام" : "إنشاء الحساب"}
             </button>
           </form>
+          <div className="mt-3 flex flex-wrap justify-between gap-3 text-xs">
+            {authMode === "login" && (
+              <button type="button" disabled={busy} onClick={() => void handleForgotPassword()} className="text-blue-400 hover:text-blue-300 disabled:opacity-50">نسيت كلمة المرور؟</button>
+            )}
+            {authMode === "login" && (
+              <button type="button" disabled={busy} onClick={() => void handleResendConfirmation()} className="text-slate-400 hover:text-white disabled:opacity-50">إعادة إرسال تأكيد البريد</button>
+            )}
+          </div>
+            </>
+          ) : (
+            <>
+            {msg && (
+              <div role="status" className={`mb-4 p-3 rounded-xl text-sm ${msg.type === "err" ? "bg-rose-950/70 text-rose-300 border border-rose-500/30" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"}`}>
+                {msg.text}
+              </div>
+            )}
+            <form onSubmit={handlePasswordUpdate} className="space-y-4">
+              <h2 className="font-semibold text-lg">تعيين كلمة مرور جديدة</h2>
+              <p className="text-sm text-slate-400">أدخل كلمة المرور الجديدة مرتين لتأكيدها.</p>
+              <input type="password" required minLength={8} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-3 text-sm" dir="ltr" />
+              <input type="password" required minLength={8} autoComplete="new-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-3 text-sm" dir="ltr" />
+              <button disabled={busy} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl text-sm">{busy ? "جارٍ الحفظ..." : "حفظ كلمة المرور الجديدة"}</button>
+            </form>
+            </>
+          )}
         </div>
       </main>
     );
