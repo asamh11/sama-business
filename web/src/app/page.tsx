@@ -152,7 +152,7 @@ export default function HomePage() {
     if (orgRes.error) {
       notify(
         "err",
-        `تعذر قراءة الجداول (${orgRes.error.message}). تأكد من تطبيق ملفات SQL السبعة (0001 إلى 0007) في Supabase SQL Editor.`
+        `تعذر قراءة الجداول (${orgRes.error.message}). تأكد من تطبيق جميع ترحيلات Supabase بالترتيب حتى آخر إصدار داخل مجلد supabase/migrations.`
       );
       return;
     }
