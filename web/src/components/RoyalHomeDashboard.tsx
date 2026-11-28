@@ -16,6 +16,8 @@ type StoreFin = {
 type ExecData = { store_financials?: StoreFin[] };
 type AuditData = { score?: number; overall_status?: string };
 
+const ZERO = 0n;
+
 type Props = {
   orgId: string;
   orgName: string;
