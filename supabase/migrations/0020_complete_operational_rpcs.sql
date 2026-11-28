@@ -288,7 +288,7 @@ begin
   if auth.uid() is null or not public.has_role(p_org,array['owner','admin','accountant']::public.member_role[]) then
     raise exception 'forbidden' using errcode='42501';
   end if;
-  if p_amount_minor is null or p_amount_minor !~ '^[1-9][0-9]{0,18}
+  if p_amount_minor is null or p_amount_minor !~ '^[1-9][0-9]{0,18}$' then raise exception 'expense must be positive' using errcode='22023'; end if;
   v_amount:=p_amount_minor::bigint;
   if not exists(select 1 from public.branches where id=p_branch and org_id=p_org) then raise exception 'invalid branch' using errcode='22023'; end if;
   if not exists(select 1 from public.organization_currencies where org_id=p_org and currency_code=upper(p_currency) and enabled) then raise exception 'currency is not enabled' using errcode='22023'; end if;
