@@ -31,8 +31,8 @@ import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
 
-type Currency = { code: string; decimals: number };
-type Org = { id: string; name: string; base_currency: string; created_at: string };
+type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
+type Org = { id: string; name: string; base_currency: string; default_currency?: string; created_at: string };
 type Branch = { id: string; org_id: string; name: string };
 type Account = { id: string; org_id: string; code: string; name: string; type: string; is_active: boolean };
 type Cashbox = { id: string; org_id: string; branch_id: string; name: string; currency: string; account_id: string };
@@ -80,10 +80,17 @@ export default function HomePage() {
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [currencies, setCurrencies] = useState<Currency[]>([
-    { code: "USD", decimals: 2 },
-    { code: "SYP", decimals: 0 },
+  const [currencyCatalog, setCurrencyCatalog] = useState<Currency[]>([
+    { code: "USD", decimals: 2, display_name: "US Dollar", symbol: "$" },
+    { code: "SYP", decimals: 2, display_name: "Syrian Pound", symbol: "ل.س" },
   ]);
+  const [currencies, setCurrencies] = useState<Currency[]>([
+    { code: "USD", decimals: 2, display_name: "US Dollar", symbol: "$" },
+    { code: "SYP", decimals: 2, display_name: "Syrian Pound", symbol: "ل.س" },
+  ]);
+  const [enabledCurrencyCodes, setEnabledCurrencyCodes] = useState<string[]>(["USD", "SYP"]);
+  const [currencyDefault, setCurrencyDefault] = useState("USD");
+  const [savingCurrencies, setSavingCurrencies] = useState(false);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>("");
   const [section, setSection] = useState<NavId>("home");
@@ -139,8 +146,8 @@ export default function HomePage() {
 
   const loadBase = useCallback(async () => {
     const [currRes, orgRes] = await Promise.all([
-      supabase.from("currencies").select("code,decimals").order("code"),
-      supabase.from("organizations").select("id,name,base_currency,created_at").order("created_at"),
+      supabase.from("currencies").select("code,decimals,display_name,symbol,is_active").eq("is_active", true).order("code"),
+      supabase.from("organizations").select("id,name,base_currency,default_currency,created_at").order("created_at"),
     ]);
     if (orgRes.error) {
       notify(
@@ -150,9 +157,13 @@ export default function HomePage() {
       return;
     }
     if (currRes.data && currRes.data.length > 0) {
-      setCurrencies(currRes.data);
-      setNewOrgCurr(currRes.data[0].code);
-      setCbCurr(currRes.data[0].code);
+      setCurrencyCatalog(currRes.data as Currency[]);
+      setCurrencies(currRes.data as Currency[]);
+      const preferred = currRes.data.some((x) => x.code === "USD") ? "USD" : currRes.data[0].code;
+      setNewOrgCurr(preferred);
+      setCbCurr(preferred);
+      setCurrencyDefault(preferred);
+      setEnabledCurrencyCodes(currRes.data.map((x) => x.code));
     }
     const list = orgRes.data ?? [];
     setOrgs(list);
@@ -171,6 +182,7 @@ export default function HomePage() {
       supabase.from("journal_entries").select("*").eq("org_id", orgId).order("created_at", { ascending: false }).limit(50),
       supabase.from("v_account_balances").select("*").eq("org_id", orgId),
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(30),
+      supabase.from("organization_currencies").select("currency_code,enabled,is_default").eq("org_id", orgId).eq("enabled", true),
     ]);
     // احتياط: إن لم يُطبَّق 0004 بعد، نعود للتحميل القديم (محدود بـ 1000 سطر وينبّه التنبيه).
     let lineRows = lRes.data;
@@ -180,8 +192,14 @@ export default function HomePage() {
       lineRows = old.data;
       lineErr = old.error;
     }
-    const failed = [bRes, aRes, cRes, eRes, auRes, { error: lineErr }].find((result) => result.error);
-    if (failed?.error) notify("err", `تعذر تحميل بيانات المنشأة: ${failed.error.message}`);
+    const failed = [bRes, aRes, cRes, eRes, auRes, { error: lineErr }, curRes].find((result) => result.error);
+    if (failed?.error) notify("err", "تعذر تحميل بيانات المنشأة: " + failed.error.message);
+    const enabled = (curRes.data ?? []).map((x) => x.currency_code);
+    const safeEnabled = enabled.length ? enabled : [orgs.find((o) => o.id === orgId)?.base_currency ?? "USD"];
+    setEnabledCurrencyCodes(safeEnabled);
+    const orgDefault = orgs.find((o) => o.id === orgId)?.default_currency ?? safeEnabled[0];
+    setCurrencyDefault(safeEnabled.includes(orgDefault) ? orgDefault : safeEnabled[0]);
+    setCurrencies(currencyCatalog.filter((x) => safeEnabled.includes(x.code)));
     setBranches(bRes.data ?? []);
     setAccounts(aRes.data ?? []);
     setCashboxes(cRes.data ?? []);
@@ -196,7 +214,7 @@ export default function HomePage() {
       setCbAccount((p) => p || aRes.data![0].id);
     }
     setBusy(false);
-  }, []);
+  }, [currencyCatalog, orgs]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data, error }) => {
