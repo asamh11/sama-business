@@ -491,7 +491,7 @@ export default function HomePage() {
   async function handleSaveCurrencySettings() {
     if (!activeOrgId || !activeOrg) return;
     if (organizationCurrencySchemaMissing) {
-      return notify("err", "إعداد العملات المتعددة غير جاهز في قاعدة البيانات. طبّق ترحيلات Supabase من 0012 إلى 0016 أولاً؛ ستبقى المنشأة على عملتها الأساسية دون تغيير الأرصدة.");
+      return notify("err", "إعداد العملات المتعددة غير متاح عبر واجهة قاعدة البيانات. تحقّق من تطبيق ترحيلات Supabase من 0012 إلى 0016، أو حدّث مخطط PostgREST إذا كان الجدول موجوداً؛ ستبقى المنشأة على عملتها الأساسية دون تغيير الأرصدة.");
     }
     if (!enabledCurrencyCodes.includes(activeOrg.base_currency)) {
       return notify("err", "لا يمكن تعطيل العملة الأساسية للمنشأة");
@@ -875,7 +875,7 @@ export default function HomePage() {
       {organizationCurrencySchemaMissing && (
         <div role="status" className="p-3.5 rounded-xl text-sm flex items-start gap-2 bg-amber-50 text-amber-900 border border-amber-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>إعداد العملات المتعددة غير متاح حالياً لأن جدول organization_currencies غير موجود في قاعدة البيانات. يستمر التطبيق بالعملة الأساسية فقط؛ يلزم تطبيق ترحيلات Supabase من 0012 إلى 0016 لتفعيل جميع خصائص العملات.</span>
+          <span>جدول organization_currencies غير ظاهر حالياً عبر واجهة قاعدة البيانات؛ قد يكون ترحيل العملات غير مطبق أو قد يحتاج مخطط PostgREST إلى تحديث. يستمر التطبيق بالعملة الأساسية فقط؛ تحقّق من ترحيلات 0012 إلى 0016، أو حدّث المخطط إذا كان الجدول موجوداً.</span>
         </div>
       )}
       {msg && (
