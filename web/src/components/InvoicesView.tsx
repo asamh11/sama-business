@@ -341,7 +341,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
           setBusy(false);
           if (e3) { void load(); return notifyRef.current("err", `حُفظت مسودة لكن تعذر الترحيل: ${e3.message}`); }
         }
-        notifyRef.current("ok", "تم الترحيل وتحديث المخزون والديون بدقة 100% ✓");
+        notifyRef.current("ok", "تم ترحيل الفاتورة وتحديث القيود وحركة الطرف والمخزون ✓");
         onPosted();
       } else {
         setBusy(false);
