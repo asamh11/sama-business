@@ -140,7 +140,7 @@ begin
   end if;
   select jsonb_build_object(
     'top_products',coalesce((
-      select jsonb_agg(to_jsonb(x) order by x.qty_sold desc,x.name)
+      select jsonb_agg(to_jsonb(x) order by x.qty_sold::numeric desc,x.name)
       from (
         select p.id,p.sku,p.name,p.unit,p.currency,p.price_minor,p.cost_minor,p.tax_bp,p.track_stock,
           sum(il.qty_milli)::text as qty_sold
@@ -197,7 +197,8 @@ begin
   where org_id=p_org and currency=upper(p_currency) and lower(name)=lower(btrim(p_name))
   order by is_active desc,id limit 1 for update;
   if v_id is not null then
-    update public.products set price_minor=v_price,cost_minor=v_cost,track_stock=coalesce(p_track_stock,false),is_active=true
+    update public.products set price_minor=v_price,cost_minor=case when v_cost>0 then v_cost else public.products.cost_minor end,
+      track_stock=(public.products.track_stock or coalesce(p_track_stock,false)),is_active=true
     where id=v_id and org_id=p_org;
   else
     v_sku:='QK-'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,12));
@@ -269,7 +270,7 @@ begin
     cogs_account_id=coalesce(org_settings.cogs_account_id,excluded.cogs_account_id),
     input_tax_account_id=coalesce(org_settings.input_tax_account_id,excluded.input_tax_account_id);
 
-  update public.organization_currencies set enabled=true,is_default=(currency_code=v_base) where org_id=p_org;
+  update public.organization_currencies set is_default=(currency_code=v_base) where org_id=p_org;
   insert into public.organization_currencies(org_id,currency_code,enabled,is_default)
   values(p_org,v_base,true,true)
   on conflict(org_id,currency_code) do update set enabled=true,is_default=true;
