@@ -75,6 +75,9 @@ values
   'c2000000-0000-0000-0000-000000000001'),
  ('12000000-0000-0000-0000-000000000005','a2000000-0000-0000-0000-000000000001',
   'e2000000-0000-0000-0000-000000000001','sales','SALE-DISABLED-CURRENCY',null,'SYP',current_date,null,'draft',1000,1000,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000006','a2000000-0000-0000-0000-000000000001',
+  'e2000000-0000-0000-0000-000000000001','sales','SALE-2','Customer One','USD',current_date,current_date+60,'draft',1050,0,
   'c2000000-0000-0000-0000-000000000001');
 
 insert into invoice_lines(invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp)
@@ -88,7 +91,9 @@ values
  ('12000000-0000-0000-0000-000000000004','a2000000-0000-0000-0000-000000000001',
   'f2000000-0000-0000-0000-000000000001',1000,1000,0,500),
  ('12000000-0000-0000-0000-000000000005','a2000000-0000-0000-0000-000000000001',
-  'f2000000-0000-0000-0000-000000000001',1000,1000,0,0);
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,0),
+ ('12000000-0000-0000-0000-000000000006','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,500);
 
 select public.test_as('c2000000-0000-0000-0000-000000000001');
 
@@ -105,6 +110,8 @@ update invoices set contact_id=(select id from contacts where creation_key='sale
 where id='12000000-0000-0000-0000-000000000001';
 update invoices set contact_id=(select id from contacts where creation_key='purchase-supplier-1')
 where id='12000000-0000-0000-0000-000000000002';
+update invoices set contact_id=(select id from contacts where creation_key='sale-customer-1')
+where id='12000000-0000-0000-0000-000000000006';
 
 update invoices set paid_minor=400 where id='12000000-0000-0000-0000-000000000001';
 select isnt(public.post_sales_invoice_pro(
@@ -138,6 +145,72 @@ select is(public.post_sales_invoice_pro(
  (select id from cashboxes where name='Main USD')
 ),(select journal_entry_id from invoices where number='SALE-1'),'same sales request is idempotent');
 
+-- Ledger FIFO regression: one payment must close the oldest invoice first,
+-- then partially allocate the remainder to the next open invoice.
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000006','0',
+ (select id from contacts where creation_key='sale-customer-1'),
+ current_date+60,'sale-post-2',null
+),null,'second credit sale posts to the same customer ledger');
+
+select is((select total_minor::text from invoices where number='SALE-2'),'1050','second invoice total includes tax');
+select is((select sum(direction::bigint*amount_minor)::text from contact_transactions
+ where contact_id=(select id from contacts where creation_key='sale-customer-1')
+ and account_side='receivable' and currency='USD'),'1700','two sales invoices create a combined receivable before collection');
+
+select isnt(public.post_contact_payment(
+ (select id from contacts where creation_key='sale-customer-1'),'receivable',
+ 'e2000000-0000-0000-0000-000000000001',
+ (select id from cashboxes where name='Main USD'),'USD','800',current_date,'multi-invoice-collection-1'
+),null,'one collection is allocated across multiple open invoices');
+
+select is((select sum(amount_minor)::text from contact_allocations
+ where payment_transaction_id=(select id from contact_transactions where idempotency_key='multi-invoice-collection-1')),
+ '800','full collection amount is allocated without loss');
+
+select is((select sum(a.amount_minor)::text from contact_allocations a
+ join contact_transactions open_item on open_item.id=a.open_transaction_id
+ where a.payment_transaction_id=(select id from contact_transactions where idempotency_key='multi-invoice-collection-1')
+ and open_item.source_id='12000000-0000-0000-0000-000000000001'),
+ '650','FIFO allocation closes the oldest invoice first');
+
+select is((select sum(a.amount_minor)::text from contact_allocations a
+ join contact_transactions open_item on open_item.id=a.open_transaction_id
+ where a.payment_transaction_id=(select id from contact_transactions where idempotency_key='multi-invoice-collection-1')
+ and open_item.source_id='12000000-0000-0000-0000-000000000006'),
+ '150','remaining collection is partially allocated to the second invoice');
+
+select is((select outstanding_minor from v_contact_open_items
+ where source_id='12000000-0000-0000-0000-000000000006'),'900','second invoice retains the exact unpaid balance');
+
+select is((select sum(direction::bigint*amount_minor)::text from contact_transactions
+ where contact_id=(select id from contacts where creation_key='sale-customer-1')
+ and account_side='receivable' and currency='USD'),'900','party ledger balance agrees with remaining open invoices');
+
+select is(public.post_contact_payment(
+ (select id from contacts where creation_key='sale-customer-1'),'receivable',
+ 'e2000000-0000-0000-0000-000000000001',
+ (select id from cashboxes where name='Main USD'),'USD','800',current_date,'multi-invoice-collection-1'
+),(select id from contact_transactions where idempotency_key='multi-invoice-collection-1'),
+ 'retrying collection with the same key does not create another movement');
+
+select is((select count(*)::int from contact_transactions where idempotency_key='multi-invoice-collection-1'),
+ '1','idempotent collection creates exactly one party movement');
+
+select is((select sum(debit)::text from journal_lines
+ where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='multi-invoice-collection-1')),
+ '800','multi-invoice receipt debits cash by the received amount');
+
+select is((select sum(credit)::text from journal_lines
+ where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='multi-invoice-collection-1')),
+ '800','multi-invoice receipt credits receivables by the same amount');
+
+select is((select sum(debit)::text from journal_lines
+ where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='multi-invoice-collection-1')),
+ (select sum(credit)::text from journal_lines
+ where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='multi-invoice-collection-1')),
+ 'multi-invoice collection journal entry is balanced');
+
 select isnt(public.post_purchase_invoice(
  '12000000-0000-0000-0000-000000000002','purchase-post-1','200',
  (select id from contacts where creation_key='purchase-supplier-1'),
@@ -157,7 +230,7 @@ select is((select sum(a.amount_minor)::text from contact_allocations a
 select is((select qty_milli::text from v_stock_on_hand
  where org_id='a2000000-0000-0000-0000-000000000001'
  and product_id='f2000000-0000-0000-0000-000000000001'
- and branch_id='e2000000-0000-0000-0000-000000000001'),'11000','purchase invoice receives branch stock');
+ and branch_id='e2000000-0000-0000-0000-000000000001'),'10000','purchase invoice receives branch stock after two sales');
 select is(public.post_purchase_invoice(
  '12000000-0000-0000-0000-000000000002','purchase-post-1','200',
  (select id from contacts where creation_key='purchase-supplier-1'),
