@@ -397,8 +397,8 @@ begin
   v_amount := coalesce(p_opening_balance_minor,'0')::bigint;
   v_hash := extensions.digest(convert_to(jsonb_build_object(
     'name',btrim(p_name),'kind',p_kind,'currency',p_currency,'phone',p_phone,'email',p_email,
-    'credit_limit',coalesce(p_credit_limit_minor,'0'),'opening',v_amount,'side',p_opening_side,
-    'due',p_opening_due_date,'branch',p_branch
+    'credit_limit',coalesce(p_credit_limit_minor,'0'),'notes',p_notes,
+    'opening',v_amount,'side',p_opening_side,'due',p_opening_due_date,'branch',p_branch
   )::text,'UTF8'),'sha256');
 
   select * into v_existing from public.contacts
