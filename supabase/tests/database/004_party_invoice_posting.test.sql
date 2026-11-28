@@ -169,14 +169,14 @@ select is((select sum(debit)::text from journal_lines
  where entry_id=(select settlement_journal_entry_id from invoices where number='SALE-CASH')),
  '1050','cash sale settlement debits the cashbox');
 
-select throws_ok($insert into public.products(org_id,sku,name,currency,price_minor,cost_minor)
- values ('a2000000-0000-0000-0000-000000000001','DISABLED-SYP','Disabled currency product','SYP',100,50)$,
+select throws_ok($$insert into public.products(org_id,sku,name,currency,price_minor,cost_minor)
+ values ('a2000000-0000-0000-0000-000000000001','DISABLED-SYP','Disabled currency product','SYP',100,50)$$,
  '22023',null,'cannot create a product in a disabled organization currency');
 
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($$select public.post_sales_invoice_pro(
  '12000000-0000-0000-0000-000000000005','1000',null,null,'sale-disabled-currency',
  (select id from cashboxes where name='Main USD')
-)$,'22023',null,'cannot post an invoice in a disabled organization currency');
+)$$,'22023',null,'cannot post an invoice in a disabled organization currency');
 
 select is((select status from invoices where number='SALE-DISABLED-CURRENCY'),'draft','disabled-currency invoice remains draft');
 
