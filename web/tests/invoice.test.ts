@@ -45,7 +45,7 @@ test("invalid inputs and values beyond database BIGINT are rejected", () => {
   assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: B(100), taxBp: 1.5 }), /tax/);
   assert.throws(() => computeInvoice([]), /at least one/);
   assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: MAX_MINOR + 1n }), /unit price/);
-  assert.throws(() => computeInvoice([{ qtyMilli: B(1000), unitMinor: MAX_MINOR }, { qtyMilli: B(1000), unitMinor: 1n }]), /invoice total/);
+  assert.throws(() => computeInvoice([{ qtyMilli: B(1000), unitMinor: MAX_MINOR }, { qtyMilli: B(1000), unitMinor: 1n }]), /invoice subtotal/);
 });
 
 test("large amounts stay exact beyond 2^53 when inside BIGINT", () => {
