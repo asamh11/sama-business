@@ -72,6 +72,9 @@ values
   'c2000000-0000-0000-0000-000000000001'),
  ('12000000-0000-0000-0000-000000000004','a2000000-0000-0000-0000-000000000001',
   'e2000000-0000-0000-0000-000000000001','sales','SALE-UNLINKED',null,'USD',current_date,null,'draft',1050,200,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000005','a2000000-0000-0000-0000-000000000001',
+  'e2000000-0000-0000-0000-000000000001','sales','SALE-DISABLED-CURRENCY',null,'SYP',current_date,null,'draft',1000,1000,
   'c2000000-0000-0000-0000-000000000001');
 
 insert into invoice_lines(invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp)
@@ -83,7 +86,9 @@ values
  ('12000000-0000-0000-0000-000000000003','a2000000-0000-0000-0000-000000000001',
   'f2000000-0000-0000-0000-000000000001',1000,1000,0,500),
  ('12000000-0000-0000-0000-000000000004','a2000000-0000-0000-0000-000000000001',
-  'f2000000-0000-0000-0000-000000000001',1000,1000,0,500);
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,500),
+ ('12000000-0000-0000-0000-000000000005','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,0);
 
 select public.test_as('c2000000-0000-0000-0000-000000000001');
 
@@ -164,10 +169,21 @@ select is((select sum(debit)::text from journal_lines
  where entry_id=(select settlement_journal_entry_id from invoices where number='SALE-CASH')),
  '1050','cash sale settlement debits the cashbox');
 
+select throws_ok($insert into public.products(org_id,sku,name,currency,price_minor,cost_minor)
+ values ('a2000000-0000-0000-0000-000000000001','DISABLED-SYP','Disabled currency product','SYP',100,50)$,
+ '22023',null,'cannot create a product in a disabled organization currency');
+
 select throws_ok($select public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000005','1000',null,null,'sale-disabled-currency',
+ (select id from cashboxes where name='Main USD')
+)$,'22023',null,'cannot post an invoice in a disabled organization currency');
+
+select is((select status from invoices where number='SALE-DISABLED-CURRENCY'),'draft','disabled-currency invoice remains draft');
+
+select throws_ok($$select public.post_sales_invoice_pro(
  '12000000-0000-0000-0000-000000000004','200',null,null,'sale-unlinked-partial',
  (select id from cashboxes where name='Main USD')
-)$,'22023',null,'partial sale without a registered customer is rejected');
+)$$,'22023',null,'partial sale without a registered customer is rejected');
 
 select is((select status from invoices where number='SALE-UNLINKED'),'draft','failed partial sale remains a draft');
 select is((select count(*)::int from journal_entries where memo='Sales invoice SALE-UNLINKED'),'0','failed partial sale leaves no journal entry');
