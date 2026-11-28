@@ -8,9 +8,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 22.18.0 }
       - run: npm test
       - run: npx -p typescript tsc --noEmit -p .
+      - run: node --test web/tests/*.test.ts
   database:
     runs-on: ubuntu-latest
     steps:
