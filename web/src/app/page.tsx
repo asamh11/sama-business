@@ -367,6 +367,33 @@ export default function HomePage() {
     loadOrgData(activeOrgId);
   }
 
+  async function handleSaveCurrencySettings() {
+    if (!activeOrgId || !activeOrg) return;
+    if (!enabledCurrencyCodes.includes(activeOrg.base_currency)) {
+      return notify("err", "لا يمكن تعطيل العملة الأساسية للمنشأة");
+    }
+    if (!enabledCurrencyCodes.includes(currencyDefault)) {
+      return notify("err", "اختر العملة الافتراضية من العملات المفعّلة");
+    }
+    setSavingCurrencies(true);
+    const { error } = await supabase.rpc("set_organization_currencies", {
+      p_org: activeOrgId, p_enabled_codes: enabledCurrencyCodes, p_default_code: currencyDefault,
+    });
+    setSavingCurrencies(false);
+    if (error) return notify("err", "تعذر حفظ العملات: " + error.message);
+    notify("ok", "تم حفظ العملات المفعّلة والعملة الافتراضية. لم يتم تحويل الأرصدة التاريخية.");
+    await loadBase();
+    await loadOrgData(activeOrgId);
+  }
+
+  function toggleOrganizationCurrency(code: string, enabled: boolean) {
+    setEnabledCurrencyCodes((current) => {
+      const next = enabled ? [...new Set([...current, code])] : current.filter((x) => x !== code);
+      if (!enabled && currencyDefault === code) setCurrencyDefault(activeOrg?.base_currency ?? "USD");
+      return next;
+    });
+  }
+
   function handlePostJournal(e: React.FormEvent) {
     e.preventDefault();
     askConfirm("تأكيد ترحيل القيد", "بعد الترحيل لا يمكن تعديل القيد أو حذفه، ويمكن عكسه بقيد عكسي فقط. هل تريد المتابعة؟", () => doPostJournal(e));
@@ -640,6 +667,27 @@ export default function HomePage() {
               ))}
             </select>
           )}
+          {activeOrgId && currencies.length > 0 && (
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs">
+              <span className="text-slate-500 whitespace-nowrap">عملة الإدخال</span>
+              <select
+                value={currencyDefault}
+                onChange={async (e) => {
+                  const next = e.target.value;
+                  setCurrencyDefault(next);
+                  const { error } = await supabase.rpc("set_organization_currencies", {
+                    p_org: activeOrgId, p_enabled_codes: enabledCurrencyCodes, p_default_code: next,
+                  });
+                  if (error) { notify("err", error.message); return; }
+                  await loadBase();
+                }}
+                className="border-0 bg-transparent px-1 py-1 text-xs"
+                aria-label="عملة الإدخال الافتراضية"
+              >
+                {currencies.map((cc) => <option key={cc.code} value={cc.code}>{cc.code}</option>)}
+              </select>
+            </label>
+          )}
           <select
             value={mode}
             onChange={(e) => setMode(e.target.value as AccountMode)}
@@ -715,7 +763,7 @@ export default function HomePage() {
       ) : (
         <>
           {/* القائمة الرئيسية (حسب نمط الحساب والمواصفات) */}
-          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="main">
+          <nav className="sama-main-nav grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-2" aria-label="main">
             {navItems.map((item) => {
               const active = section === item.id;
               return (
@@ -1281,8 +1329,50 @@ export default function HomePage() {
 
           {/* فحص شامل للنظام: يعتمد على البيانات المحمّلة فقط (قراءة، لا يغيّر شيئاً) */}
           {section === "settings" && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-              <h3 className="font-bold text-sm">فحص شامل للعمليات</h3>
+            <div className="space-y-4">
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-sm">إعدادات العملات الدولية</h3>
+                    <p className="text-xs text-slate-500 mt-1">اختر العملات التي تستخدمها المنشأة، وحدد العملة الافتراضية للمعاملات الجديدة.</p>
+                  </div>
+                  <span className="text-xs rounded-full bg-blue-50 text-blue-700 border border-blue-100 px-3 py-1">Base: {activeOrg?.base_currency ?? "—"}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[420px] overflow-y-auto">
+                  {currencyCatalog.map((cc) => {
+                    const checked = enabledCurrencyCodes.includes(cc.code);
+                    const base = cc.code === activeOrg?.base_currency;
+                    return (
+                      <label key={cc.code} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 bg-white hover:bg-slate-50">
+                        <input type="checkbox" checked={checked || base} disabled={base} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-sm">{cc.display_name ?? cc.code}</span>
+                          <span className="block text-xs text-slate-500" dir="ltr">{cc.code} · {cc.symbol ?? cc.code} · {cc.decimals} decimals</span>
+                        </span>
+                        {base && <span className="text-[10px] font-bold text-blue-700">الأساسية</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="sm:col-span-2 text-xs space-y-1">
+                    <span className="block font-semibold text-slate-600">العملة الافتراضية للمعاملات الجديدة</span>
+                    <select value={currencyDefault} onChange={(e) => setCurrencyDefault(e.target.value)} className="w-full px-3 py-2 border rounded-xl">
+                      {currencyCatalog.filter((cc) => enabledCurrencyCodes.includes(cc.code) || cc.code === activeOrg?.base_currency).map((cc) => (
+                        <option key={cc.code} value={cc.code}>{cc.code} — {cc.display_name ?? cc.code}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button disabled={savingCurrencies} onClick={() => void handleSaveCurrencySettings()} className="self-end bg-blue-600 text-white rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50">
+                    {savingCurrencies ? "جارٍ الحفظ..." : "حفظ إعدادات العملات"}
+                  </button>
+                </div>
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-3">
+                  ملاحظة محاسبية: العملة الأساسية لا تتغير هنا. هذه الإعدادات تحدد العملات المسموح بها والعملة الافتراضية فقط؛ لا تنفذ تحويلاً تلقائياً ولا تعيد تفسير الأرصدة التاريخية.
+                </p>
+              </section>
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h3 className="font-bold text-sm">فحص شامل للعمليات</h3>
               {[
                 { ok: Object.values(trial.totals).every((x) => x.balanced), label: "ميزان المراجعة متوازن لكل عملة" },
                 { ok: trial.orphanAccounts.length === 0, label: "كل الحركات على حسابات معروفة" },
@@ -1295,6 +1385,7 @@ export default function HomePage() {
                   <span aria-hidden>{c.ok ? "✓" : "✗"}</span>{c.label}
                 </p>
               ))}
+              </section>
             </div>
           )}
 
