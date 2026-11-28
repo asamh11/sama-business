@@ -10,14 +10,15 @@ type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = { id: string; sku: string; name: string; unit?: string; currency: string; price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock?: boolean };
-type ContactBrief = { id: string; name: string; currency: string; credit_limit_minor?: string | number };
-type Invoice = { id: string; kind: "sales" | "purchase"; number: string; party_name: string | null; currency: string; issue_date: string; due_date?: string | null; status: string; total_minor: string | number; paid_minor?: string | number; verification_code?: string | null };
-type Cfg = { receivable_account_id: string; sales_account_id: string; tax_account_id: string; inventory_account_id: string; cogs_account_id: string; payable_account_id: string };
+type ContactBrief = { id: string; name: string; kind: "customer" | "supplier" | "both"; currency: string; credit_limit_minor?: string | number };
+type Invoice = { id: string; kind: "sales" | "purchase"; number: string; party_name: string | null; contact_id?: string | null; currency: string; issue_date: string; due_date?: string | null; status: string; total_minor: string | number; paid_minor?: string | number; verification_code?: string | null };
+type Cfg = { receivable_account_id: string; sales_account_id: string; tax_account_id: string; inventory_account_id: string; cogs_account_id: string; payable_account_id: string; input_tax_account_id: string };
+type Cashbox = { id: string; name: string; currency: string; branch_id: string | null };
 type DraftLine = { productId: string; itemQuery: string; qty: string; unitPrice: string; discPct: string; taxPct: string };
 type PayMode = "cash" | "partial" | "credit";
 type Props = {
   kind: "sales" | "purchase"; orgId: string; userId: string; role: string | null;
-  branches: Branch[]; accounts: Account[]; currencies: Currency[]; defaultCurrency: string;
+  branches: Branch[]; accounts: Account[]; currencies: Currency[]; cashboxes: Cashbox[]; defaultCurrency: string;
   notify: (type: "ok" | "err", text: string) => void;
   askConfirm: (title: string, msg: string, run: () => void) => void;
   onPosted: () => void;
@@ -28,7 +29,7 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const pctBp = (v: string) => { const n = Number(v.trim() || "0"); if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("النسبة بين 0 و 100"); return Math.round(n * 100); };
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
-export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, defaultCurrency, notify, askConfirm, onPosted }: Props) {
+export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, cashboxes, defaultCurrency, notify, askConfirm, onPosted }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [busy, setBusy] = useState(false);
@@ -41,9 +42,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [printInv, setPrintInv] = useState<Invoice | null>(null);
   const [showCfg, setShowCfg] = useState(false);
-  const [cfg, setCfg] = useState<Cfg>({ receivable_account_id: "", sales_account_id: "", tax_account_id: "", inventory_account_id: "", cogs_account_id: "", payable_account_id: "" });
+  const [cfg, setCfg] = useState<Cfg>({ receivable_account_id: "", sales_account_id: "", tax_account_id: "", inventory_account_id: "", cogs_account_id: "", payable_account_id: "", input_tax_account_id: "" });
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [curr, setCurr] = useState(defaultCurrency || currencies[0]?.code || "USD");
+  const [cashboxId, setCashboxId] = useState("");
   const [num, setNum] = useState("");
   const [party, setParty] = useState("");
   const [contactId, setContactId] = useState("");
@@ -75,6 +77,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
   useEffect(() => () => stopBcCam(), [stopBcCam]);
   useEffect(() => { if (defaultCurrency && currencies.some((x) => x.code === defaultCurrency)) setCurr(defaultCurrency); }, [defaultCurrency, currencies]);
+  useEffect(() => {
+    const available = cashboxes.filter((x) => x.currency === curr && (x.branch_id === branchId || x.branch_id === null));
+    if (!available.some((x) => x.id === cashboxId)) setCashboxId(available.find((x) => x.branch_id === branchId)?.id ?? available[0]?.id ?? "");
+  }, [cashboxes, curr, branchId, cashboxId]);
 
   const load = useCallback(async () => {
     if (!orgId) return;
@@ -82,10 +88,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
       supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
       supabase.from("v_stock_on_hand").select("branch_id,product_id,qty_milli").eq("org_id", orgId),
-      supabase.from("invoices").select("id,kind,number,party_name,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
+      supabase.from("invoices").select("id,kind,number,party_name,contact_id,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
       supabase.from("org_settings").select("*").eq("org_id", orgId).maybeSingle(),
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
-      supabase.from("contacts").select("id,name,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
+      supabase.from("contacts").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
     if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
@@ -107,7 +113,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       setCfg({
         receivable_account_id: d.receivable_account_id ?? "", sales_account_id: d.sales_account_id ?? "",
         tax_account_id: d.tax_account_id ?? "", inventory_account_id: d.inventory_account_id ?? "",
-        cogs_account_id: d.cogs_account_id ?? "", payable_account_id: d.payable_account_id ?? "",
+        cogs_account_id: d.cogs_account_id ?? "", payable_account_id: d.payable_account_id ?? "", input_tax_account_id: d.input_tax_account_id ?? "",
       });
     }
     setBusy(false);
@@ -222,6 +228,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       org_id: orgId, receivable_account_id: cfg.receivable_account_id || null, sales_account_id: cfg.sales_account_id || null,
       tax_account_id: cfg.tax_account_id || null, inventory_account_id: cfg.inventory_account_id || null,
       cogs_account_id: cfg.cogs_account_id || null, payable_account_id: cfg.payable_account_id || null,
+      input_tax_account_id: cfg.input_tax_account_id || null,
     }, { onConflict: "org_id" });
     setBusy(false);
     if (error) return notifyRef.current("err", `تعذر حفظ الربط: ${error.message}`);
@@ -298,17 +305,16 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
       const sum = computeInvoice(resolved.map((x) => ({ qtyMilli: x.qty_milli, unitMinor: x.unit_minor, discountBp: x.discount_bp, taxBp: x.tax_bp })));
       let paidMinor = sum.total;
-      if (kind === "sales") {
-        if (payMode === "credit") paidMinor = ZERO;
-        if (payMode === "partial") paidMinor = parseMinor(paidInput || "0", d);
-        if (paidMinor < ZERO || paidMinor > sum.total) { setBusy(false); return notifyRef.current("err", "المبلغ المدفوع يجب أن يكون بين 0 والإجمالي"); }
-        if (paidMinor < sum.total && !contactId && !party.trim()) { setBusy(false); return notifyRef.current("err", "اختر أو اكتب اسم العميل للفاتورة الآجلة أو الجزئية"); }
-      }
+      if (payMode === "credit") paidMinor = ZERO;
+      if (payMode === "partial") paidMinor = parseMinor(paidInput || "0", d);
+      if (paidMinor < ZERO || paidMinor > sum.total) { setBusy(false); return notifyRef.current("err", "المبلغ المدفوع يجب أن يكون بين 0 والإجمالي"); }
+      if (paidMinor < sum.total && !contactId) { setBusy(false); return notifyRef.current("err", kind === "sales" ? "اختر عميلاً مسجلاً لتحميل الرصيد عليه" : "اختر مورداً مسجلاً لإثبات الرصيد عليه"); }
+      if (paidMinor > 0 && !cashboxId) { setBusy(false); return notifyRef.current("err", "اختر صندوقاً مطابقاً لعملة الفاتورة والفرع"); }
 
       const { data: inv, error: e1 } = await supabase.from("invoices").insert({
         org_id: orgId, branch_id: branchId || null, kind, number: num.trim(), party_name: party.trim() || null,
-        currency: curr, issue_date: issueDate, due_date: dueDate || null, status: "draft",
-        total_minor: sum.total.toString(), created_by: userId,
+        contact_id: contactId || null, currency: curr, issue_date: issueDate, due_date: dueDate || null, status: "draft",
+        total_minor: sum.total.toString(), paid_minor: paidMinor.toString(), created_by: userId,
       }).select("id").single();
       if (e1 || !inv) { setBusy(false); return notifyRef.current("err", `تعذر الحفظ: ${e1?.message ?? ""}`); }
 
@@ -323,11 +329,15 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
           const { error: e3 } = await supabase.rpc("post_sales_invoice_pro", {
             p_invoice: inv.id, p_paid_minor: paidMinor.toString(),
             p_contact_id: contactId || null, p_due_date: dueDate || null, p_key: `sales-${inv.id}-${Date.now()}`,
+            p_cashbox_id: paidMinor > ZERO ? cashboxId : null,
           });
           setBusy(false);
           if (e3) { void load(); return notifyRef.current("err", `حُفظت مسودة لكن تعذر الترحيل: ${e3.message}`); }
         } else {
-          const { error: e3 } = await supabase.rpc("post_purchase_invoice", { p_invoice: inv.id, p_key: `purchase-${inv.id}-${Date.now()}` });
+          const { error: e3 } = await supabase.rpc("post_purchase_invoice", {
+            p_invoice: inv.id, p_key: `purchase-${inv.id}-${Date.now()}`, p_paid_minor: paidMinor.toString(),
+            p_contact_id: contactId || null, p_due_date: dueDate || null, p_cashbox_id: paidMinor > ZERO ? cashboxId : null,
+          });
           setBusy(false);
           if (e3) { void load(); return notifyRef.current("err", `حُفظت مسودة لكن تعذر الترحيل: ${e3.message}`); }
         }
@@ -346,9 +356,12 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
   async function postDraft(inv: Invoice) {
     setBusy(true);
+    const draftPaid = BigInt(String(inv.paid_minor ?? "0"));
+    const selectedBox = draftPaid > ZERO ? cashboxes.find((x) => x.currency === inv.currency && (x.branch_id === branchId || x.branch_id === null)) : null;
+    if (draftPaid > ZERO && !selectedBox) { setBusy(false); return notifyRef.current("err", "لا يوجد صندوق مطابق لعملة الفاتورة والفرع"); }
     const { error } = inv.kind === "sales"
-      ? await supabase.rpc("post_sales_invoice_pro", { p_invoice: inv.id, p_paid_minor: String(inv.total_minor), p_contact_id: null, p_due_date: inv.due_date ?? null, p_key: `sales-${inv.id}-${Date.now()}` })
-      : await supabase.rpc("post_purchase_invoice", { p_invoice: inv.id, p_key: `purchase-${inv.id}-${Date.now()}` });
+      ? await supabase.rpc("post_sales_invoice_pro", { p_invoice: inv.id, p_paid_minor: draftPaid.toString(), p_contact_id: inv.contact_id ?? null, p_due_date: inv.due_date ?? null, p_key: `sales-${inv.id}-post`, p_cashbox_id: selectedBox?.id ?? null })
+      : await supabase.rpc("post_purchase_invoice", { p_invoice: inv.id, p_key: `purchase-${inv.id}-post`, p_paid_minor: draftPaid.toString(), p_contact_id: inv.contact_id ?? null, p_due_date: inv.due_date ?? null, p_cashbox_id: selectedBox?.id ?? null });
     setBusy(false);
     if (error) return notifyRef.current("err", `تعذر الترحيل: ${error.message}`);
     notifyRef.current("ok", `تم ترحيل الفاتورة ${inv.number} ✓`); void load(); onPosted();
@@ -427,7 +440,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
             {[
               ["receivable_account_id", "الصندوق / الذمم (للمبيعات)"], ["sales_account_id", "إيرادات المبيعات"],
               ["inventory_account_id", "المخزون (الأصول)"], ["cogs_account_id", "تكلفة البضاعة المباعة"],
-              ["payable_account_id", "الموردين / الصندوق الدافع (للشراء)"], ["tax_account_id", "الضريبة (اختياري)"],
+              ["payable_account_id", "حساب الموردين (التزام)"], ["input_tax_account_id", "ضريبة المشتريات القابلة للاسترداد (أصل)"], ["tax_account_id", "ضريبة المبيعات (التزام)"],
             ].map(([k, lbl]) => (
               <label key={k} className="space-y-1">
                 <span className="block text-[#68778D] font-semibold">{lbl}</span>
@@ -456,32 +469,39 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
             <div>
               <input value={party} list="sama-customers-list" onChange={(e) => {
                 setParty(e.target.value);
-                const m = contacts.find((c) => c.name === e.target.value && c.currency === curr);
-                setContactId(m?.id ?? "");
+                const eligible = contacts.filter((c) => c.name === e.target.value && c.currency === curr && (kind === "sales" ? c.kind === "customer" || c.kind === "both" : c.kind === "supplier" || c.kind === "both"));
+                setContactId(eligible.length === 1 ? eligible[0].id : "");
               }} placeholder={kind === "sales" ? "اسم الزبون" : "اسم المورد"} className="w-full px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]" />
               <datalist id="sama-customers-list">
-                {Array.from(new Set([...topCustomers, ...contacts.map((c) => c.name)])).map((n) => <option key={n} value={n} />)}
+                {Array.from(new Set([...topCustomers, ...contacts.filter((c) => c.currency === curr && (kind === "sales" ? c.kind === "customer" || c.kind === "both" : c.kind === "supplier" || c.kind === "both")).map((c) => c.name)])).map((n) => <option key={n} value={n} />)}
               </datalist>
             </div>
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
             <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
             <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]" />
-            {kind === "sales" && (
-              <select value={payMode} onChange={(e) => setPayMode(e.target.value as PayMode)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">
-                <option value="cash">دفع كاش كامل</option>
-                <option value="partial">دفع جزئي + الباقي دين</option>
-                <option value="credit">آجل بالكامل (دين على الزبون)</option>
-              </select>
-            )}
+            <select value={payMode} onChange={(e) => setPayMode(e.target.value as PayMode)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">
+              <option value="cash">{kind === "sales" ? "بيع نقدي بالكامل" : "شراء نقدي بالكامل"}</option>
+              <option value="partial">دفع جزئي + الباقي ذمة</option>
+              <option value="credit">{kind === "sales" ? "بيع آجل بالكامل" : "شراء آجل بالكامل"}</option>
+            </select>
           </div>
 
-          {kind === "sales" && payMode !== "cash" && (
+          {payMode !== "cash" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2]">
               {payMode === "partial" && (
-                <input value={paidInput} onChange={(e) => setPaidInput(e.target.value)} inputMode="decimal" placeholder={`المبلغ المقبوض الآن (${curr})`} className="px-3 py-2 rounded-xl bg-white text-xs border border-[#E4EAF2]" />
+                <input value={paidInput} onChange={(e) => setPaidInput(e.target.value)} inputMode="decimal" placeholder={`المبلغ المدفوع الآن (${curr})`} className="px-3 py-2 rounded-xl bg-white text-xs border border-[#E4EAF2]" />
               )}
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} title="تاريخ استحقاق الدين" className="px-3 py-2 rounded-xl bg-white text-xs border border-[#E4EAF2]" />
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} title="تاريخ استحقاق الذمة" className="px-3 py-2 rounded-xl bg-white text-xs border border-[#E4EAF2]" />
             </div>
+          )}
+          {payMode !== "credit" && (
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-[#68778D]">{kind === "sales" ? "صندوق استلام النقد" : "صندوق دفع المورد"}</span>
+              <select value={cashboxId} onChange={(e) => setCashboxId(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2] text-sm">
+                <option value="">— اختر صندوقاً مطابقاً للعملة والفرع —</option>
+                {cashboxes.filter((x) => x.currency === curr && (x.branch_id === branchId || x.branch_id === null)).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.currency}{x.branch_id === null ? " · عام" : ""}</option>)}
+              </select>
+            </label>
           )}
 
           <datalist id="sama-products-list">
