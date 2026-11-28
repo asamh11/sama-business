@@ -179,32 +179,33 @@ export function RoyalHomeDashboard({
       <div className="grid grid-cols-3 gap-2.5">
         <button
           type="button"
+          data-kpi="sales"
           onClick={() => onNavigate("sales")}
           className="sama-kpi-card p-3.5 text-start space-y-1.5"
         >
-          <div className="text-xs text-[#68778D] font-semibold">المبيعات</div>
+          <div className="flex items-center justify-between gap-2"><div className="text-xs text-[#68778D] font-semibold">المبيعات</div><span className="sama-kpi-icon sama-kpi-icon--sales"><ShoppingCart className="w-4 h-4" /></span></div>
           <div className={`font-bold text-base text-[#152743] truncate ${blurCls}`} dir="ltr">{revVal}</div>
           <div className="text-[11px] font-bold text-[#2869DB]">{curr}</div>
         </button>
 
         <button
           type="button"
+          data-kpi="expenses"
           onClick={() => onNavigate("accounting")}
           className="sama-kpi-card p-3.5 text-start space-y-1.5"
         >
-          <div className="text-xs text-[#68778D] font-semibold">المصروفات</div>
+          <div className="flex items-center justify-between gap-2"><div className="text-xs text-[#68778D] font-semibold">المصروفات</div><span className="sama-kpi-icon sama-kpi-icon--expenses"><Wallet className="w-4 h-4" /></span></div>
           <div className={`font-bold text-base text-[#C2410C] truncate ${blurCls}`} dir="ltr">{expVal}</div>
           <div className="text-[11px] font-bold text-[#68778D]">{curr}</div>
         </button>
 
         <button
           type="button"
+          data-kpi="profit"
           onClick={() => onNavigate("reports")}
           className="sama-kpi-card p-3.5 text-start space-y-1.5"
         >
-          <div className="text-xs text-[#68778D] font-semibold flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5 text-[#15803D]" /> الربح
-          </div>
+          <div className="flex items-center justify-between gap-2"><div className="text-xs text-[#68778D] font-semibold">الربح</div><span className="sama-kpi-icon sama-kpi-icon--profit"><TrendingUp className="w-4 h-4" /></span></div>
           <div className={`font-bold text-base text-[#15803D] truncate ${blurCls}`} dir="ltr">{netVal}</div>
           <div className="text-[11px] font-bold text-[#15803D]">التتبع ←</div>
         </button>
