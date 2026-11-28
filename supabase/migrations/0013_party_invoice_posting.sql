@@ -21,8 +21,8 @@ begin
       references public.contacts(id,org_id);
   end if;
 end;
-$;
-do $
+$$;
+do $$
 begin
   if not exists (
     select 1 from pg_constraint
@@ -35,7 +35,7 @@ begin
       references public.journal_entries(id,org_id);
   end if;
 end;
-$;
+$$;
 create index if not exists invoices_contact_idx on public.invoices(org_id,contact_id) where contact_id is not null;
 
 alter table public.org_settings
