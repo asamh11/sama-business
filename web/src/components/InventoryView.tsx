@@ -4,19 +4,19 @@ import { Package, Plus, RefreshCw } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
 
-type Currency = { code: string; decimals: number };
+type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = {
   id: string; sku: string; name: string; unit: string; currency: string;
   price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean;
 };
 type Props = {
-  orgId: string; role: string | null; currencies: Currency[];
+  orgId: string; role: string | null; currencies: Currency[]; defaultCurrency: string;
   notify: (type: "ok" | "err", text: string) => void;
 };
 
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
-export function InventoryView({ orgId, role, currencies, notify }: Props) {
+export function InventoryView({ orgId, role, currencies, defaultCurrency, notify }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,7 @@ export function InventoryView({ orgId, role, currencies, notify }: Props) {
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("قطعة");
-  const [curr, setCurr] = useState(currencies[0]?.code ?? "USD");
+  const [curr, setCurr] = useState(defaultCurrency || currencies[0]?.code || "USD");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [tax, setTax] = useState("0");
@@ -51,7 +51,7 @@ export function InventoryView({ orgId, role, currencies, notify }: Props) {
   }, [orgId]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (currencies[0] && !currencies.some((c) => c.code === curr)) setCurr(currencies[0].code); }, [currencies, curr]);
+  useEffect(() => { if (defaultCurrency && currencies.some((c) => c.code === defaultCurrency)) setCurr(defaultCurrency); else if (currencies[0] && !currencies.some((c) => c.code === curr)) setCurr(currencies[0].code); }, [defaultCurrency, currencies, curr]);
 
   async function addProduct(e: FormEvent) {
     e.preventDefault();
@@ -90,7 +90,7 @@ export function InventoryView({ orgId, role, currencies, notify }: Props) {
             <input required value={sku} onChange={(e) => setSku(e.target.value)} placeholder="الرمز SKU" className="px-3 py-2 text-sm border" />
             <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الصنف" className="px-3 py-2 text-sm border" />
             <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="الوحدة (قطعة)" className="px-3 py-2 text-sm border" />
-            <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 text-sm border">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select>
+            <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 text-sm border">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
             <input required value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="سعر البيع" className="px-3 py-2 text-sm border" />
             <input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="التكلفة / الجملة" className="px-3 py-2 text-sm border" />
             <input value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" placeholder="الضريبة %" className="px-3 py-2 text-sm border" />
