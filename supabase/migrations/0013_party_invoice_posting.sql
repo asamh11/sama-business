@@ -77,7 +77,7 @@ for each row execute function public.validate_input_tax_account();
 
 -- A disabled currency may remain on historical rows, but cannot be selected for a new product.
 create or replace function public.validate_new_product_currency()
-returns trigger language plpgsql security invoker set search_path=public as $
+returns trigger language plpgsql security invoker set search_path=public as $$
 begin
   if tg_op='INSERT' or new.currency is distinct from old.currency then
     if not exists (
