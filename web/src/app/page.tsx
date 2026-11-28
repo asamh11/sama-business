@@ -956,6 +956,7 @@ export default function HomePage() {
                 <button
                   key={item.id}
                   type="button"
+                  data-nav-id={item.id}
                   onClick={() => setSection(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
@@ -964,7 +965,7 @@ export default function HomePage() {
                       : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  <ItemIcon className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  <span className="sama-nav-icon-tile"><ItemIcon className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" /></span>
                   <span>{t(`nav.${item.id}`)}</span>
                   {item.status === "soon" && (
                     <span className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">{t("soon.badge")}</span>
@@ -975,13 +976,14 @@ export default function HomePage() {
             {isOwner && (
               <button
                 type="button"
+                data-nav-id="owner"
                 onClick={() => setSection("owner" as NavId)}
                 aria-current={(section as string) === "owner" ? "page" : undefined}
                 className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
                   (section as string) === "owner" ? "is-active bg-emerald-600/20 border-emerald-500 text-emerald-300" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <Crown className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <span className="sama-nav-icon-tile sama-nav-icon-tile--crown"><Crown className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" /></span>
                 <span>لوحة المالك</span>
               </button>
             )}

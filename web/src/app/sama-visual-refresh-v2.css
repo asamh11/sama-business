@@ -1,0 +1,198 @@
+/* Sama Business Visual System V2
+   Reference direction: dark executive analytics on desktop + vivid, calm cards on touch devices.
+   Presentation only: no accounting, auth, database, or business-rule changes.
+*/
+:root {
+  --sama-v2-ink: #17243b;
+  --sama-v2-muted: #68778d;
+  --sama-v2-line: #e4eaf2;
+  --sama-v2-blue: #3478f6;
+  --sama-v2-teal: #0eaa9b;
+  --sama-v2-violet: #8b5cf6;
+  --sama-v2-orange: #f59e0b;
+  --sama-v2-rose: #ef6685;
+  --sama-v2-gold: #f4c542;
+}
+.sama-app-shell { isolation: isolate; }
+.sama-app-shell .sama-main-nav { display:flex; flex-wrap:wrap; gap:8px; }
+.sama-app-shell .sama-nav-item {
+  min-height:46px;
+  border-radius:14px !important;
+  padding:8px 12px !important;
+  background:#fff !important;
+  color:#42516a !important;
+  border:1px solid #e6ebf3 !important;
+  box-shadow:0 3px 12px -9px rgba(30,55,90,.32);
+  font-weight:700 !important;
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease;
+}
+.sama-app-shell .sama-nav-item:hover { transform:translateY(-1px); border-color:#c8d8f4 !important; box-shadow:0 8px 18px -12px rgba(38,105,219,.45); }
+.sama-app-shell .sama-nav-item.is-active {
+  background:linear-gradient(135deg,#edf5ff,#f7faff) !important;
+  color:#245fc4 !important;
+  border-color:#91b8f5 !important;
+  box-shadow:inset 0 0 0 1px rgba(52,120,246,.08),0 5px 16px -12px rgba(37,99,235,.5);
+}
+.sama-nav-icon-tile {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:30px; height:30px; flex:0 0 30px;
+  border-radius:10px;
+  background:#edf4ff; color:#3478f6;
+}
+.sama-nav-icon-tile svg { color:inherit !important; stroke:currentColor !important; stroke-width:2.15; }
+.sama-nav-item[data-nav-id="home"] .sama-nav-icon-tile {background:#e8f1ff;color:#3478f6}
+.sama-nav-item[data-nav-id="accounting"] .sama-nav-icon-tile {background:#f0eaff;color:#8056d9}
+.sama-nav-item[data-nav-id="sales"] .sama-nav-icon-tile {background:#e3f7f3;color:#079b88}
+.sama-nav-item[data-nav-id="purchases"] .sama-nav-icon-tile {background:#fff2df;color:#d98718}
+.sama-nav-item[data-nav-id="inventory"] .sama-nav-icon-tile {background:#e8f7e9;color:#299653}
+.sama-nav-item[data-nav-id="contacts"] .sama-nav-icon-tile {background:#eaf0ff;color:#526ed8}
+.sama-nav-item[data-nav-id="cash"] .sama-nav-icon-tile {background:#e0f7fb;color:#0b91ad}
+.sama-nav-item[data-nav-id="hr"] .sama-nav-icon-tile {background:#fceafa;color:#bf4b9e}
+.sama-nav-item[data-nav-id="branches"] .sama-nav-icon-tile {background:#f1edff;color:#7956ce}
+.sama-nav-item[data-nav-id="reports"] .sama-nav-icon-tile {background:#fff0e8;color:#e47735}
+.sama-nav-item[data-nav-id="ai"] .sama-nav-icon-tile {background:#f2eaff;color:#9a55d6}
+.sama-nav-item[data-nav-id="settings"] .sama-nav-icon-tile {background:#edf0f5;color:#64748b}
+.sama-nav-item[data-nav-id="owner"] .sama-nav-icon-tile,
+.sama-nav-icon-tile--crown { background:linear-gradient(135deg,#fff4c2,#ffe18a) !important; color:#a66a00 !important; box-shadow:inset 0 0 0 1px rgba(196,137,20,.18); }
+.sama-nav-item[data-nav-id="owner"] .sama-nav-icon { color:#d69b12 !important; stroke:#d69b12 !important; fill:rgba(244,197,66,.22); }
+.sama-app-shell .sama-royal-hero {
+  position:relative; overflow:hidden;
+  background:linear-gradient(118deg,#14243d 0%,#1d3d69 55%,#286cdb 100%) !important;
+  border:1px solid rgba(197,164,109,.42) !important;
+  border-radius:22px !important;
+  box-shadow:0 18px 42px -24px rgba(16,39,76,.58) !important;
+}
+.sama-app-shell .sama-royal-hero::before {
+  content:""; position:absolute; width:250px; height:250px; border-radius:50%;
+  inset-inline-end:-105px; top:-145px;
+  background:radial-gradient(circle,rgba(255,255,255,.18),transparent 68%);
+  pointer-events:none;
+}
+.sama-app-shell .sama-hero-subbox { backdrop-filter:blur(10px); border-radius:14px !important; }
+.sama-app-shell .sama-kpi-card {
+  position:relative; overflow:hidden; min-height:112px;
+  border-radius:18px !important; border:1px solid #e4eaf2 !important;
+  box-shadow:0 8px 24px -18px rgba(25,49,85,.3) !important;
+  transition:transform .18s ease, box-shadow .18s ease;
+}
+.sama-app-shell .sama-kpi-card:hover { transform:translateY(-2px); box-shadow:0 14px 28px -19px rgba(25,49,85,.38) !important; }
+.sama-kpi-card[data-kpi="sales"] { background:linear-gradient(135deg,#fff 0%,#edf5ff 100%) !important; border-top:3px solid #3478f6 !important; }
+.sama-kpi-card[data-kpi="expenses"] { background:linear-gradient(135deg,#fff 0%,#fff5e8 100%) !important; border-top:3px solid #ed9a2c !important; }
+.sama-kpi-card[data-kpi="profit"] { background:linear-gradient(135deg,#fff 0%,#eaf9f2 100%) !important; border-top:3px solid #16a477 !important; }
+.sama-kpi-icon {
+  width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;
+  flex:0 0 34px;border-radius:12px;
+}
+.sama-kpi-icon--sales {background:#dceaff;color:#2869db}
+.sama-kpi-icon--expenses {background:#ffebcf;color:#c47a12}
+.sama-kpi-icon--profit {background:#d8f4e7;color:#13845b}
+.sama-app-shell .sama-quick-primary {
+  background:linear-gradient(135deg,#3478f6,#245ac4) !important;
+  border-radius:14px !important; box-shadow:0 8px 18px -11px rgba(40,105,219,.8);
+}
+.sama-app-shell .sama-quick-soft { border-radius:14px !important; }
+.sama-app-shell button:focus-visible { outline:3px solid rgba(52,120,246,.35); outline-offset:3px; }
+
+/* Touch layout: one clean, horizontally scrollable dock, never a tall grid of empty buttons. */
+@media (max-width: 1023px) {
+  .sama-app-shell { padding-inline:12px !important; padding-bottom:calc(92px + env(safe-area-inset-bottom)) !important; gap:14px !important; }
+  .sama-app-shell .sama-main-nav {
+    position:fixed !important; inset-inline:10px !important; left:10px !important; right:10px !important;
+    bottom:calc(8px + env(safe-area-inset-bottom)) !important; top:auto !important;
+    z-index:60; display:flex !important; flex-wrap:nowrap !important; overflow-x:auto !important; overflow-y:hidden !important;
+    gap:7px !important; padding:8px !important; border:1px solid rgba(220,229,242,.92);
+    border-radius:19px !important; background:rgba(255,255,255,.94) !important;
+    backdrop-filter:blur(18px); box-shadow:0 12px 34px -15px rgba(24,44,77,.34);
+    scrollbar-width:none;
+  }
+  .sama-app-shell .sama-main-nav::-webkit-scrollbar {display:none}
+  .sama-app-shell .sama-nav-item {
+    flex:0 0 auto; min-width:68px; min-height:62px;
+    display:flex !important; flex-direction:column !important; justify-content:center !important;
+    gap:3px !important; padding:5px 9px !important; font-size:10px !important;
+    white-space:nowrap; border-radius:13px !important; box-shadow:none !important;
+  }
+  .sama-app-shell .sama-nav-icon-tile {width:27px;height:27px;flex-basis:27px;border-radius:9px}
+  .sama-app-shell .sama-nav-icon-tile svg {width:16px;height:16px}
+  .sama-app-shell header { padding:10px 12px !important; gap:9px !important; }
+  .sama-app-shell header > div:first-child {min-width:130px}
+  .sama-app-shell .sama-royal-hero {padding:16px !important}
+  .sama-app-shell .sama-kpi-card {padding:12px !important; min-height:100px}
+  .sama-app-shell .sama-quick-primary,.sama-app-shell .sama-quick-soft {min-height:48px}
+}
+@media (max-width: 420px) {
+  .sama-app-shell .sama-kpi-card {padding:10px !important}
+  .sama-kpi-icon {width:30px;height:30px;flex-basis:30px}
+  .sama-app-shell .sama-royal-hero .text-3xl {font-size:1.55rem}
+}
+
+/* Desktop executive workspace: dark analytics canvas and a persistent, icon-led side rail. */
+@media (min-width: 1024px) {
+  html, body { background:#08111f !important; color:#e7edf7 !important; }
+  body { background-image:radial-gradient(ellipse at 75% -10%,rgba(38,105,219,.22),transparent 42%),linear-gradient(180deg,#0b1423,#080f1b) !important; }
+  .sama-app-shell { padding-inline-start:276px !important; color:#e7edf7 !important; }
+  html body .sama-app-shell header {
+    background:linear-gradient(110deg,#111e31,#172b46) !important; color:#f3f6fb !important;
+    border:1px solid #263850 !important; border-top:2px solid #e6bd53 !important;
+    box-shadow:0 12px 34px -25px rgba(0,0,0,.9) !important;
+  }
+  html body .sama-app-shell header h1,html body .sama-app-shell header strong,
+  html body .sama-app-shell header span {color:#f3f6fb !important}
+  html body .sama-app-shell header p {color:#9eafc5 !important}
+  html body .sama-app-shell header select,html body .sama-app-shell header button {
+    background:#1b2b42 !important;color:#e7edf7 !important;border-color:#344760 !important;
+  }
+  .sama-app-shell .sama-main-nav {
+    position:fixed !important; inset-inline-start:18px !important; top:20px !important; bottom:20px !important;
+    width:238px; z-index:50; display:flex !important; flex-direction:column !important; flex-wrap:nowrap !important;
+    align-items:stretch; overflow-y:auto; overflow-x:hidden; padding:15px 12px !important;
+    border:1px solid #263850; border-radius:22px; background:linear-gradient(180deg,#101d30,#0c1727) !important;
+    box-shadow:0 22px 48px -28px rgba(0,0,0,.9);
+  }
+  .sama-app-shell .sama-nav-item {
+    justify-content:flex-start !important; min-height:48px; width:100%;
+    background:#142238 !important; color:#b8c5d7 !important; border-color:#263850 !important;
+    box-shadow:none !important; font-size:13px !important;
+  }
+  .sama-app-shell .sama-nav-item:hover {background:#1b2e49 !important;color:#fff !important}
+  .sama-app-shell .sama-nav-item.is-active {
+    background:linear-gradient(100deg,rgba(52,120,246,.24),rgba(52,120,246,.08)) !important;
+    color:#fff !important;border-color:#4384ee !important;box-shadow:inset 3px 0 #4e8dff !important;
+  }
+  .sama-app-shell .sama-nav-icon-tile {width:32px;height:32px;flex-basis:32px}
+  .sama-app-shell .sama-royal-hero {
+    background:linear-gradient(120deg,#111f34,#172f50 58%,#204c91) !important;
+    border-color:rgba(232,190,83,.36) !important;
+  }
+  .sama-app-shell .sama-kpi-card {
+    background:linear-gradient(145deg,#14243a,#101c2d) !important;
+    border-color:#263850 !important; box-shadow:0 12px 28px -22px #000 !important;
+  }
+  .sama-app-shell .sama-kpi-card[data-kpi="sales"] {border-top-color:#4e8dff !important}
+  .sama-app-shell .sama-kpi-card[data-kpi="expenses"] {border-top-color:#f0a43b !important}
+  .sama-app-shell .sama-kpi-card[data-kpi="profit"] {border-top-color:#26bd8b !important}
+  .sama-app-shell .sama-kpi-card .text-\[\#152743\],
+  .sama-app-shell .sama-kpi-card .text-\[\#68778D\] {color:#d8e2f0 !important}
+  .sama-app-shell .sama-kpi-card .text-\[\#C2410C\] {color:#ffbd69 !important}
+  .sama-app-shell .sama-kpi-card .text-\[\#15803D\] {color:#52d6a5 !important}
+  .sama-app-shell .sama-kpi-icon--sales {background:#1b3760;color:#78aaff}
+  .sama-app-shell .sama-kpi-icon--expenses {background:#4a351d;color:#ffc16b}
+  .sama-app-shell .sama-kpi-icon--profit {background:#153e37;color:#5ee0b1}
+  .sama-app-shell .sama-kpi-card[data-kpi] .text-xs {color:#a9bad0 !important}
+  .sama-app-shell .sama-quick-soft {background:#172a43 !important;color:#e5edf8 !important;border-color:#314863 !important}
+  .sama-app-shell .sama-quick-primary {background:linear-gradient(135deg,#3478f6,#245ac4) !important}
+  .sama-app-shell .sama-classic-home-details,
+  .sama-app-shell .bg-white:not(.sama-nav-item),
+  .sama-app-shell section.bg-white,
+  .sama-app-shell details.bg-white {
+    background:#111f32 !important;color:#e4edf8 !important;border-color:#263850 !important;
+  }
+  .sama-app-shell .sama-classic-home-details summary,
+  .sama-app-shell .sama-classic-home-details summary span {color:#d9e5f5 !important}
+  .sama-app-shell .text-slate-400,.sama-app-shell .text-slate-500 {color:#9eafc5 !important}
+  .sama-app-shell .text-slate-100,.sama-app-shell .text-slate-200,.sama-app-shell .text-slate-300 {color:#e4edf8 !important}
+  .sama-app-shell input,.sama-app-shell select,.sama-app-shell textarea {background:#111f32 !important;color:#e4edf8 !important;border-color:#344760 !important}
+}
+@media (prefers-reduced-motion: reduce) {
+  .sama-app-shell *, .sama-app-shell *::before, .sama-app-shell *::after {transition:none !important;animation:none !important;scroll-behavior:auto !important}
+}
