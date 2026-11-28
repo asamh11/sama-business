@@ -636,7 +636,7 @@ begin
     ) values (
       v_inv.org_id,v_contact_id,v_inv.branch_id,'payable','purchase_bill',v_inv.currency,v_total,1,
       v_due_date,'invoice',p_invoice,v_entry,p_key||':purchase-ap',v_tx_hash,auth.uid()
-    );
+    ) returning id into v_balance_tx;
     if v_paid>0 then
       v_payment := public.post_contact_payment_for_item(
         v_contact_id,'payable',v_inv.branch_id,p_cashbox_id,v_inv.currency,
