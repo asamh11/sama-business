@@ -21,7 +21,8 @@ insert into public.memberships(org_id,user_id,role)
 values ('a9000000-0000-0000-0000-000000000001',
         'c9000000-0000-0000-0000-000000000001','owner');
 insert into public.organization_currencies(org_id,currency_code,enabled,is_default)
-values ('a9000000-0000-0000-0000-000000000001','USD',true,true);
+values ('a9000000-0000-0000-0000-000000000001','USD',true,true)
+on conflict (org_id,currency_code) do update set enabled=true,is_default=true;
 
 select public.test_as_dashboard('c9000000-0000-0000-0000-000000000001','authenticated');
 
