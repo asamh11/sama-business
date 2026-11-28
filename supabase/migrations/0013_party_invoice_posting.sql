@@ -434,6 +434,9 @@ begin
 end;
 $$;
 
+-- Clients must use the party-aware transaction boundary; the legacy low-level
+-- posting routine is callable only by its owning SECURITY DEFINER wrapper.
+revoke all on function public.post_sales_invoice(uuid,text) from public,anon,authenticated;
 revoke all on function public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid) from public,anon;
 revoke all on function public.post_purchase_invoice(uuid,text,text,uuid,date,uuid) from public,anon;
 grant execute on function public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid) to authenticated;
