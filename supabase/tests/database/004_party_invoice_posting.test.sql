@@ -271,7 +271,7 @@ select is((select count(*)::int from journal_entries where memo='Sales invoice S
 select is((select qty_milli::text from v_stock_on_hand
  where org_id='a2000000-0000-0000-0000-000000000001'
  and product_id='f2000000-0000-0000-0000-000000000001'
- and branch_id='e2000000-0000-0000-0000-000000000001'),'10000','failed partial sale leaves stock unchanged');
+ and branch_id='e2000000-0000-0000-0000-000000000001'),'9000','failed partial sale leaves stock unchanged after the earlier cash sale');
 
 select is((select sum(debit)::text from journal_lines where entry_id=(select journal_entry_id from invoices where number='PUR-1')),
  (select sum(credit)::text from journal_lines where entry_id=(select journal_entry_id from invoices where number='PUR-1')),
