@@ -594,7 +594,7 @@ commit;
                        'target_transaction',p_target_transaction,'journal_entry_id',v_entry));
   return v_payment;
 end;
-$;
+$$;
 
 revoke all on function public.post_contact_payment_for_item(uuid,text,uuid,uuid,text,text,date,text,uuid) from public,anon,authenticated;
 
