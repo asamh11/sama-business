@@ -96,7 +96,7 @@ select throws_ok($$select public.post_sales_invoice('1a000000-0000-0000-0000-000
 select is((select status from invoices where number = 'INV-2'), 'draft', 'rejected invoice stays a draft');
 
 -- Branch B has no stock, although Branch A has 10 units of the same product.
-select throws_ok($select public.post_sales_invoice('1a000000-0000-0000-0000-000000000003', 'k-inv3')$,
+select throws_ok('select public.post_sales_invoice(''1a000000-0000-0000-0000-000000000003'', ''k-inv3'')',
   '23514', null, 'Branch B cannot sell stock held only by Branch A');
 select is((select status from invoices where number = 'INV-3'), 'draft', 'branch stock rejection keeps invoice draft');
 
