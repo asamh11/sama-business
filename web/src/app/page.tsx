@@ -94,6 +94,7 @@ export default function HomePage() {
   const [enabledCurrencyCodes, setEnabledCurrencyCodes] = useState<string[]>(["USD", "SYP"]);
   const [currencyDefault, setCurrencyDefault] = useState("USD");
   const [savingCurrencies, setSavingCurrencies] = useState(false);
+  const [organizationCurrencySchemaMissing, setOrganizationCurrencySchemaMissing] = useState(false);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>("");
   const [section, setSection] = useState<NavId>("home");
@@ -197,7 +198,18 @@ export default function HomePage() {
       lineRows = old.data;
       lineErr = old.error;
     }
-    const failed = [bRes, aRes, cRes, eRes, auRes, { error: lineErr }, curRes].find((result) => result.error);
+    const currencyTableMissing = Boolean(
+      curRes.error &&
+      (curRes.error.code === "PGRST205" ||
+        curRes.error.code === "42P01" ||
+        /could not find the table.*organization_currencies.*schema cache|relation .*organization_currencies.*does not exist/i.test(curRes.error.message))
+    );
+    setOrganizationCurrencySchemaMissing(currencyTableMissing);
+    // Keep the organization usable with its base currency while the missing migrations are applied.
+    const failed = [
+      bRes, aRes, cRes, eRes, auRes, { error: lineErr },
+      { error: currencyTableMissing ? null : curRes.error },
+    ].find((result) => result.error);
     if (failed?.error) notify("err", "تعذر تحميل بيانات المنشأة: " + failed.error.message);
     const enabled = (curRes.data ?? []).map((x) => x.currency_code);
     const safeEnabled = enabled.length ? enabled : [orgs.find((o) => o.id === orgId)?.base_currency ?? "USD"];
@@ -478,6 +490,9 @@ export default function HomePage() {
 
   async function handleSaveCurrencySettings() {
     if (!activeOrgId || !activeOrg) return;
+    if (organizationCurrencySchemaMissing) {
+      return notify("err", "إعداد العملات المتعددة غير جاهز في قاعدة البيانات. طبّق ترحيلات Supabase من 0012 إلى 0016 أولاً؛ ستبقى المنشأة على عملتها الأساسية دون تغيير الأرصدة.");
+    }
     if (!enabledCurrencyCodes.includes(activeOrg.base_currency)) {
       return notify("err", "لا يمكن تعطيل العملة الأساسية للمنشأة");
     }
@@ -808,6 +823,7 @@ export default function HomePage() {
               <span className="text-slate-500 whitespace-nowrap">عملة الإدخال</span>
               <select
                 value={currencyDefault}
+                disabled={organizationCurrencySchemaMissing}
                 onChange={async (e) => {
                   const next = e.target.value;
                   setCurrencyDefault(next);
@@ -856,6 +872,12 @@ export default function HomePage() {
         </div>
       </header>
 
+      {organizationCurrencySchemaMissing && (
+        <div role="status" className="p-3.5 rounded-xl text-sm flex items-start gap-2 bg-amber-50 text-amber-900 border border-amber-200">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>إعداد العملات المتعددة غير متاح حالياً لأن جدول organization_currencies غير موجود في قاعدة البيانات. يستمر التطبيق بالعملة الأساسية فقط؛ يلزم تطبيق ترحيلات Supabase من 0012 إلى 0016 لتفعيل جميع خصائص العملات.</span>
+        </div>
+      )}
       {msg && (
         <div className={`p-3.5 rounded-xl text-sm flex items-start gap-2 ${msg.type === "err" ? "bg-rose-950/70 text-rose-300 border border-rose-500/30" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"}`}>
           {msg.type === "err" ? <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
@@ -1480,7 +1502,7 @@ export default function HomePage() {
                     const base = cc.code === activeOrg?.base_currency;
                     return (
                       <label key={cc.code} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 bg-white hover:bg-slate-50">
-                        <input type="checkbox" checked={checked || base} disabled={base || (cc.is_active === false && !checked)} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
+                        <input type="checkbox" checked={checked || base} disabled={organizationCurrencySchemaMissing || base || (cc.is_active === false && !checked)} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold text-sm">{cc.display_name ?? cc.code}</span>
                           <span className="block text-xs text-slate-500" dir="ltr">{cc.code} · {cc.symbol ?? cc.code} · {cc.decimals} decimals</span>
@@ -1493,13 +1515,13 @@ export default function HomePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <label className="sm:col-span-2 text-xs space-y-1">
                     <span className="block font-semibold text-slate-600">العملة الافتراضية للمعاملات الجديدة</span>
-                    <select value={currencyDefault} onChange={(e) => setCurrencyDefault(e.target.value)} className="w-full px-3 py-2 border rounded-xl">
+                    <select value={currencyDefault} disabled={organizationCurrencySchemaMissing} onChange={(e) => setCurrencyDefault(e.target.value)} className="w-full px-3 py-2 border rounded-xl">
                       {currencyCatalog.filter((cc) => enabledCurrencyCodes.includes(cc.code) || cc.code === activeOrg?.base_currency).map((cc) => (
                         <option key={cc.code} value={cc.code}>{cc.code} — {cc.display_name ?? cc.code}</option>
                       ))}
                     </select>
                   </label>
-                  <button disabled={savingCurrencies} onClick={() => void handleSaveCurrencySettings()} className="self-end bg-blue-600 text-white rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50">
+                  <button disabled={savingCurrencies || organizationCurrencySchemaMissing} onClick={() => void handleSaveCurrencySettings()} className="self-end bg-blue-600 text-white rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50">
                     {savingCurrencies ? "جارٍ الحفظ..." : "حفظ إعدادات العملات"}
                   </button>
                 </div>
