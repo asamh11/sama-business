@@ -25,14 +25,15 @@
 
 ## نتائج التحقق الآلي
 
-**الحالة على commit:** `806dca6675e67ef8827ffd702d95c128ec53fa33`
+**الحالة النهائية على commit:** `5b5c98ddece3472ecf2f809e1beeb23823c28b60`
 
-- GitHub Actions CI لطلب المراجعة #10 نجح بالكامل.
+- GitHub Actions CI لطلب المراجعة #10 نجح بالكامل على commit `5b5c98d`.
 - اختبارات النواة وTypeScript وNode tests نجحت.
 - `npm ci` و`npm run build` للويب نجحا.
 - `supabase start` و`supabase db reset` و`supabase test db` نجحت، ومرّت ملفات pgTAP من 001 إلى 005.
-- بناء Android Debug APK نجح ورفع Artifact باسم `sama-business-android-debug`.
-- ملف APK الحالي مبني بمفاتيح Supabase placeholder؛ يصلح لمعاينة الواجهة فقط ولا يتصل بقاعدة العمل لأن أسرار Supabase العامة غير مضافة إلى GitHub Actions.
+- بناء Android Debug APK نجح على commit نفسه، ورفع Artifact باسم `sama-business-android-debug` (Artifact ID: `15276951113`).
+- SHA-256 لملف APK: `69b8744dd4c185354e6fb5ad07f23ff9f4d4a03e326d5dd167df28e28c4ee63f`.
+- ملف APK مبني بمفاتيح Supabase placeholder؛ يصلح لمعاينة الواجهة فقط ولا يتصل بقاعدة العمل لأن أسرار Supabase العامة غير مضافة إلى GitHub Actions.
 
 ## حدود يجب عدم إخفائها
 
