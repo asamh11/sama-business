@@ -16,6 +16,8 @@ type StoreFin = {
 type ExecData = { store_financials?: StoreFin[] };
 type AuditData = { score?: number; overall_status?: string };
 
+const ZERO = 0n;
+
 type Props = {
   orgId: string;
   orgName: string;
@@ -26,15 +28,15 @@ type Props = {
   onNavigate: (sec: string) => void;
 };
 
-const ZERO = BigInt(0);
-
 export function RoyalHomeDashboard({
   orgId, orgName, baseCurrency, currencies, branchesCount, accountsCount, onNavigate,
 }: Props) {
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fin, setFin] = useState<StoreFin | null>(null);
-  const [healthScore, setHealthScore] = useState<number>(100);
+  const [healthScore, setHealthScore] = useState<number | null>(null);
+  const [dataStatus, setDataStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const decOf = (c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2;
 
@@ -49,15 +51,28 @@ export function RoyalHomeDashboard({
   const loadHero = useCallback(async () => {
     if (!orgId) return;
     setBusy(true);
+    setFin(null);
+    setHealthScore(null);
+    setDataStatus("loading");
+    setLoadError(null);
     const [eRes, aRes] = await Promise.all([
       supabase.rpc("get_executive_dashboard", { p_org: orgId, p_stagnant_days: 30 }),
       supabase.rpc("run_background_system_audit", { p_org: orgId }),
     ]);
+    if (eRes.error) {
+      setFin(null);
+      setHealthScore(null);
+      setDataStatus("error");
+      setLoadError(eRes.error.message);
+      setBusy(false);
+      return;
+    }
     const list = ((eRes.data as ExecData | null)?.store_financials) ?? [];
     const primary = list.find((x) => x.currency === baseCurrency) ?? list[0] ?? null;
     setFin(primary);
+    setDataStatus(primary ? "ready" : "empty");
     const sc = (aRes.data as AuditData | null)?.score;
-    if (typeof sc === "number") setHealthScore(sc);
+    setHealthScore(!aRes.error && typeof sc === "number" && Number.isFinite(sc) && sc >= 0 && sc <= 100 ? sc : null);
     setBusy(false);
   }, [orgId, baseCurrency]);
 
@@ -72,13 +87,22 @@ export function RoyalHomeDashboard({
 
   const curr = fin?.currency ?? baseCurrency ?? "USD";
   const d = decOf(curr);
-  const cashVal = fin ? formatMinor(fin.cash, d) : formatMinor(ZERO, d);
-  const revVal = fin ? formatMinor(fin.revenue, d) : formatMinor(ZERO, d);
-  const expVal = fin ? formatMinor(fin.expense, d) : formatMinor(ZERO, d);
-  const netVal = fin ? formatMinor(fin.net_profit, d) : formatMinor(ZERO, d);
-  const invVal = fin ? formatMinor(fin.inventory_value, d) : formatMinor(ZERO, d);
-  const recVal = fin ? formatMinor(fin.receivables, d) : formatMinor(ZERO, d);
-  const balanced = !fin || BigInt(fin.imbalance) === ZERO;
+  const unknownValue = "—";
+  const cashVal = fin ? formatMinor(fin.cash, d) : unknownValue;
+  const revVal = fin ? formatMinor(fin.revenue, d) : unknownValue;
+  const expVal = fin ? formatMinor(fin.expense, d) : unknownValue;
+  const netVal = fin ? formatMinor(fin.net_profit, d) : unknownValue;
+  const invVal = fin ? formatMinor(fin.inventory_value, d) : unknownValue;
+  const recVal = fin ? formatMinor(fin.receivables, d) : unknownValue;
+  const imbalanceIsValid = fin !== null && /^-?\\d+$/.test(fin.imbalance);
+  const balanced = imbalanceIsValid && BigInt(fin!.imbalance) === ZERO;
+  const balanceStatus = balanced
+    ? "ميزان المراجعة متوازن حسب البيانات المحملة"
+    : dataStatus === "error"
+      ? "تعذر التحقق من التوازن"
+      : dataStatus === "empty"
+        ? "لا توجد بيانات مالية كافية للتحقق"
+        : "حالة التوازن غير مؤكدة";
   const blurCls = hidden ? "blur-md select-none" : "";
 
   return (
@@ -140,10 +164,15 @@ export function RoyalHomeDashboard({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 opacity-90">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <ShieldCheck className="w-4 h-4 text-[#C5A46D]" />
-            {balanced ? "الميزان متوازن 100% (BigInt)" : "يوجد فرق توازن"} • جاهزية {healthScore}/100
+            {balanceStatus} • جاهزية {healthScore === null ? "غير متاحة" : `${healthScore}/100`}
           </span>
           <span>فروع: {branchesCount} • حسابات: {accountsCount}</span>
         </div>
+        {loadError && (
+          <p role="alert" className="text-xs rounded-xl border border-rose-300/40 bg-rose-950/40 px-3 py-2 text-rose-100">
+            تعذر تحميل المؤشرات المالية: {loadError}
+          </p>
+        )}
       </div>
 
       {/* 2. ملخص النشاط (3 بطاقات نقية قابلة للضغط للتتبع المحاسبي) */}

@@ -80,7 +80,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setBusy(true);
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
       supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
+      supabase.from("v_stock_on_hand").select("branch_id,product_id,qty_milli").eq("org_id", orgId),
       supabase.from("invoices").select("id,kind,number,party_name,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
       supabase.from("org_settings").select("*").eq("org_id", orgId).maybeSingle(),
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
@@ -89,7 +89,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
     const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
+    for (const r of (sRes.data as Array<{ branch_id: string | null; product_id: string; qty_milli: string }> | null) ?? []) {
+      const branchKey = r.branch_id ?? "__unassigned__";
+      sm[`${branchKey}:${r.product_id}`] = r.qty_milli;
+    }
     setStock(sm);
     setInvoices((iRes.data as Invoice[]) ?? []);
     setContacts((ctRes.data as ContactBrief[]) ?? []);
@@ -444,6 +447,13 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
       {canWrite && (
         <div className="bg-white border border-[#E4EAF2] rounded-2xl p-4 space-y-3">
+          {branchId && Object.entries(stock).some(([key, qty]) =>
+            key.startsWith("__unassigned__:") && /^-?\d+$/.test(qty) && BigInt(qty) > 0n
+          ) && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              توجد كميات مخزون قديمة غير مرتبطة بفرع. لا تدخل هذه الكميات في رصيد الفرع المحدد حتى يتم توزيعها أو تحويلها بمستند مخزني موثق.
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <input value={num} onChange={(e) => setNum(e.target.value)} placeholder="رقم الفاتورة" className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]" />
             <div>
@@ -479,7 +489,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
           <datalist id="sama-products-list">
             {products.filter((p) => p.currency === curr).map((p) => (
-              <option key={p.id} value={p.name}>{`${p.sku} — ${formatMinor(p.price_minor, decOf(p.currency))} ${p.currency} (رصيد: ${fmtQty(stock[p.id] ?? "0")})`}</option>
+              <option key={p.id} value={p.name}>{`${p.sku} — ${formatMinor(p.price_minor, decOf(p.currency))} ${p.currency} (رصيد الفرع: ${fmtQty(stock[`${branchId || "__unassigned__"}:${p.id}`] ?? "0")})`}</option>
             ))}
           </datalist>
 

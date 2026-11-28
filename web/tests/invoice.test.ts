@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { roundDiv, computeLine, computeInvoice, weightedAvgCost, stockAfterIssue } from "../src/lib/invoice.ts";
+import { parseMinor } from "../src/lib/money.ts";
 
 const B = (n: number) => BigInt(n);
 
@@ -48,4 +49,14 @@ test("weighted average cost and negative-stock guard", () => {
   assert.equal(stockAfterIssue(B(5000), B(2000)), B(3000));
   assert.throws(() => stockAfterIssue(B(1000), B(1001)), /insufficient/);
   assert.throws(() => stockAfterIssue(B(1000), B(0)), /positive/);
+});
+
+
+test("money parser rejects malformed thousands separators and preserves large values", () => {
+  assert.equal(parseMinor("1,234.56", 2), 123456n);
+  assert.equal(parseMinor("9007199254740993", 0), 9007199254740993n);
+  for (const invalid of ["1,2", "12,34", "1,,000", ",100", "100,", "1.2,3"]) {
+    assert.throws(() => parseMinor(invalid, 2), undefined, `expected rejection for ${invalid}`);
+  }
+  assert.throws(() => parseMinor("1.234", 2), /الحد الأقصى/);
 });

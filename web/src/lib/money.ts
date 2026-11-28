@@ -1,9 +1,17 @@
 export function parseMinor(input: string, decimals: number): bigint {
-  const cleaned = input.trim().replace(/,/g, "");
-  if (!cleaned) return BigInt(0);
-  if (!/^\d+(\.\d+)?$/.test(cleaned)) {
-    throw new Error("أدخل رقماً موجباً صحيحاً فقط");
+  if (!Number.isSafeInteger(decimals) || decimals < 0 || decimals > 18) {
+    throw new Error("إعداد عدد الخانات العشرية للعملة غير صالح");
   }
+  const raw = input.trim();
+  if (!raw) return 0n;
+
+  // تقبل الأرقام غير المجزأة أو فواصل الآلاف الصحيحة فقط؛ لا تعِد تفسير 1,2 على أنها 12.
+  const validNumber = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+  if (!validNumber.test(raw)) {
+    throw new Error("أدخل مبلغاً موجباً صحيح التنسيق؛ استخدم الفاصلة للآلاف والنقطة للكسور");
+  }
+
+  const cleaned = raw.replace(/,/g, "");
   const [intPart, fracPart = ""] = cleaned.split(".");
   if (fracPart.length > decimals) {
     throw new Error(`الحد الأقصى للخانات العشرية لهذه العملة هو ${decimals}`);
@@ -13,7 +21,7 @@ export function parseMinor(input: string, decimals: number): bigint {
 
 export function formatMinor(minor: bigint | number | string, decimals: number): string {
   const val = typeof minor === "bigint" ? minor : BigInt(minor || 0);
-  const neg = val < BigInt(0);
+  const neg = val < 0n;
   const abs = (neg ? -val : val).toString();
   if (decimals <= 0) {
     return (neg ? "-" : "") + abs.replace(/\B(?=(\d{3})+(?!\d))/g, ",");

@@ -374,8 +374,9 @@ export default function HomePage() {
         return {
           [schema.lineKeys.account]: l.account_id,
           [schema.lineKeys.currency]: l.currency,
-          [schema.lineKeys.debit]: Number(dr),
-          [schema.lineKeys.credit]: Number(cr),
+          // أرسل الوحدات الصغرى كسلاسل عشرية حتى لا يفقد JSON/Number دقة BigInt.
+          [schema.lineKeys.debit]: dr.toString(),
+          [schema.lineKeys.credit]: cr.toString(),
         };
       });
 
