@@ -42,6 +42,24 @@ The generated APK is at:
 
     web/android/app/build/outputs/apk/debug/app-debug.apk
 
+## Supabase build configuration
+
+For a connected test APK, add these repository Actions secrets in
+**Settings → Secrets and variables → Actions**:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (legacy public anon key), or
+  `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (preferred publishable key).
+
+Only the public anon/publishable client key belongs in a browser or APK.
+Never add `service_role`, database passwords, signing passwords, or other
+server-only credentials to a `NEXT_PUBLIC_*` variable.
+
+When the public URL/key secrets are missing, the workflow deliberately builds
+a UI-preview APK with placeholder Supabase settings. That APK can verify
+packaging and layout but cannot sign in or connect to the real business data.
+The workflow emits a warning when it uses this fallback.
+
 ## Important release and data boundaries
 
 1. The workflow uses placeholder public Supabase build variables only. Add the
