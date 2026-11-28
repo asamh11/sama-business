@@ -491,6 +491,7 @@ declare
   v_entry uuid;
   v_cash_entry uuid;
   v_payment uuid;
+  v_balance_tx uuid;
   v_settlement_entry uuid;
   v_hash bytea;
   v_tx_hash bytea;
