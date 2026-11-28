@@ -146,7 +146,7 @@ export default function HomePage() {
 
   const loadBase = useCallback(async () => {
     const [currRes, orgRes] = await Promise.all([
-      supabase.from("currencies").select("code,decimals,display_name,symbol,is_active").eq("is_active", true).order("code"),
+      supabase.from("currencies").select("code,decimals,display_name,symbol,is_active").order("code"),
       supabase.from("organizations").select("id,name,base_currency,default_currency,created_at").order("created_at"),
     ]);
     if (orgRes.error) {
@@ -157,9 +157,11 @@ export default function HomePage() {
       return;
     }
     if (currRes.data && currRes.data.length > 0) {
-      setCurrencyCatalog(currRes.data as Currency[]);
-      setCurrencies(currRes.data as Currency[]);
-      const preferred = currRes.data.some((x) => x.code === "USD") ? "USD" : currRes.data[0].code;
+      const catalog = currRes.data as Currency[];
+      setCurrencyCatalog(catalog);
+      const activeCurrencies = catalog.filter((x) => x.is_active !== false);
+      setCurrencies(activeCurrencies);
+      const preferred = activeCurrencies.some((x) => x.code === "USD") ? "USD" : (activeCurrencies[0]?.code ?? "USD");
       setNewOrgCurr(preferred);
       setCbCurr(preferred);
       setCurrencyDefault(preferred);
@@ -1344,12 +1346,12 @@ export default function HomePage() {
                     const base = cc.code === activeOrg?.base_currency;
                     return (
                       <label key={cc.code} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 bg-white hover:bg-slate-50">
-                        <input type="checkbox" checked={checked || base} disabled={base} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
+                        <input type="checkbox" checked={checked || base} disabled={base || (cc.is_active === false && !checked)} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold text-sm">{cc.display_name ?? cc.code}</span>
                           <span className="block text-xs text-slate-500" dir="ltr">{cc.code} · {cc.symbol ?? cc.code} · {cc.decimals} decimals</span>
                         </span>
-                        {base && <span className="text-[10px] font-bold text-blue-700">الأساسية</span>}
+                        {base ? <span className="text-[10px] font-bold text-blue-700">الأساسية</span> : cc.is_active === false ? <span className="text-[10px] font-bold text-amber-700">تاريخية</span> : null}
                       </label>
                     );
                   })}
