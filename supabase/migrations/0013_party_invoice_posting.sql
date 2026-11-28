@@ -352,6 +352,7 @@ declare
   v_hash bytea;
   v_tx_hash bytea;
   v_balance_tx uuid;
+  v_payment_tx uuid;
 begin
   select * into v_inv from public.invoices where id=p_invoice for update;
   if not found or not public.has_role(v_inv.org_id,array['owner','admin','accountant','cashier']::public.member_role[]) then
@@ -434,12 +435,12 @@ begin
     ) returning id into v_balance_tx;
 
     if v_paid>0 then
-      v_balance_tx := public.post_contact_payment(
+      v_payment_tx := public.post_contact_payment_for_item(
         v_contact_id,'receivable',v_inv.branch_id,p_cashbox_id,v_inv.currency,
-        v_paid::text,v_inv.issue_date,p_key||':sales-receipt'
+        v_paid::text,v_inv.issue_date,p_key||':sales-receipt',v_balance_tx
       );
       select journal_entry_id into v_settlement_entry
-      from public.contact_transactions where id=v_balance_tx;
+      from public.contact_transactions where id=v_payment_tx;
     end if;
   elsif v_paid>0 then
     select * into v_settings from public.org_settings where org_id=v_inv.org_id;
@@ -636,9 +637,9 @@ begin
       v_due_date,'invoice',p_invoice,v_entry,p_key||':purchase-ap',v_tx_hash,auth.uid()
     );
     if v_paid>0 then
-      v_payment := public.post_contact_payment(
+      v_payment := public.post_contact_payment_for_item(
         v_contact_id,'payable',v_inv.branch_id,p_cashbox_id,v_inv.currency,
-        v_paid::text,v_inv.issue_date,p_key||':supplier-payment'
+        v_paid::text,v_inv.issue_date,p_key||':supplier-payment',v_balance_tx
       );
       select journal_entry_id into v_settlement_entry
       from public.contact_transactions where id=v_payment;
