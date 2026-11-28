@@ -755,6 +755,12 @@ export default function HomePage() {
           </div>
             </>
           ) : (
+            <>
+            {msg && (
+              <div role="status" className={`mb-4 p-3 rounded-xl text-sm ${msg.type === "err" ? "bg-rose-950/70 text-rose-300 border border-rose-500/30" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"}`}>
+                {msg.text}
+              </div>
+            )}
             <form onSubmit={handlePasswordUpdate} className="space-y-4">
               <h2 className="font-semibold text-lg">تعيين كلمة مرور جديدة</h2>
               <p className="text-sm text-slate-400">أدخل كلمة المرور الجديدة مرتين لتأكيدها.</p>
@@ -762,6 +768,7 @@ export default function HomePage() {
               <input type="password" required minLength={8} autoComplete="new-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-3 text-sm" dir="ltr" />
               <button disabled={busy} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl text-sm">{busy ? "جارٍ الحفظ..." : "حفظ كلمة المرور الجديدة"}</button>
             </form>
+            </>
           )}
         </div>
       </main>
