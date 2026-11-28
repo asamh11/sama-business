@@ -14,6 +14,18 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Home,
+  Calculator,
+  ShoppingCart,
+  ShoppingBasket,
+  Boxes,
+  UsersRound,
+  Wallet,
+  GitBranch,
+  ChartNoAxesCombined,
+  Sparkles,
+  Settings,
+  Crown,
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
@@ -54,6 +66,21 @@ type JournalLine = {
 };
 type AuditLog = { id: number; action: string; entity: string; at: string };
 type DraftLine = { account_id: string; currency: string; debit: string; credit: string };
+
+const NAV_ICONS: Record<NavId, typeof Home> = {
+  home: Home,
+  accounting: Calculator,
+  sales: ShoppingCart,
+  purchases: ShoppingBasket,
+  inventory: Boxes,
+  contacts: UsersRound,
+  cash: Wallet,
+  hr: UsersRound,
+  branches: GitBranch,
+  reports: ChartNoAxesCombined,
+  ai: Sparkles,
+  settings: Settings,
+};
 
 const ACC_TYPE_AR: Record<string, string> = {
   asset: "أصول",
@@ -921,20 +948,24 @@ export default function HomePage() {
       ) : (
         <>
           {/* القائمة الرئيسية (حسب نمط الحساب والمواصفات) */}
-          <nav className="sama-main-nav grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-2" aria-label="main">
+          <nav className="sama-main-nav" aria-label="main">
             {navItems.map((item) => {
               const active = section === item.id;
+              const ItemIcon = NAV_ICONS[item.id];
               return (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => setSection(item.id)}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
+                  aria-current={active ? "page" : undefined}
+                  className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
                     active
-                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-300"
+                      ? "is-active bg-emerald-600/20 border-emerald-500 text-emerald-300"
                       : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {t(`nav.${item.id}`)}
+                  <ItemIcon className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  <span>{t(`nav.${item.id}`)}</span>
                   {item.status === "soon" && (
                     <span className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">{t("soon.badge")}</span>
                   )}
@@ -943,12 +974,15 @@ export default function HomePage() {
             })}
             {isOwner && (
               <button
+                type="button"
                 onClick={() => setSection("owner" as NavId)}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
-                  (section as string) === "owner" ? "bg-emerald-600/20 border-emerald-500 text-emerald-300" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                aria-current={(section as string) === "owner" ? "page" : undefined}
+                className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
+                  (section as string) === "owner" ? "is-active bg-emerald-600/20 border-emerald-500 text-emerald-300" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                 }`}
               >
-                لوحة المالك
+                <Crown className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <span>لوحة المالك</span>
               </button>
             )}
           </nav>
