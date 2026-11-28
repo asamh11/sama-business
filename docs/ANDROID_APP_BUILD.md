@@ -62,9 +62,9 @@ The workflow emits a warning when it uses this fallback.
 
 ## Important release and data boundaries
 
-1. The workflow uses placeholder public Supabase build variables only. Add the
-   correct public project URL and anon key in the deployment environment before
-   testing a connected build. Never place a service-role key in the app.
+1. The workflow reads the public Supabase URL and anon/publishable key from
+   repository Actions secrets. If they are absent, it falls back to placeholders
+   and the APK is preview-only. Never place a service-role key in the app.
 2. A signed production APK/AAB requires a separately managed Android signing key
    and protected GitHub Actions secrets. This workflow intentionally does not
    sign a production release.
