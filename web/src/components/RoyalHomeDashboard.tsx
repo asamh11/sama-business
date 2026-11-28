@@ -26,8 +26,6 @@ type Props = {
   onNavigate: (sec: string) => void;
 };
 
-const ZERO = BigInt(0);
-
 export function RoyalHomeDashboard({
   orgId, orgName, baseCurrency, currencies, branchesCount, accountsCount, onNavigate,
 }: Props) {
@@ -51,6 +49,8 @@ export function RoyalHomeDashboard({
   const loadHero = useCallback(async () => {
     if (!orgId) return;
     setBusy(true);
+    setFin(null);
+    setHealthScore(null);
     setDataStatus("loading");
     setLoadError(null);
     const [eRes, aRes] = await Promise.all([
