@@ -21,16 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22.18.0"
           cache: npm
@@ -49,10 +49,20 @@ jobs:
       - name: Build static web application for Capacitor
         working-directory: web
         env:
-          NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-placeholder-public-key
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           SAMA_BUILD_TARGET: capacitor
-        run: npm run build
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then
+            echo "::warning::NEXT_PUBLIC_SUPABASE_URL is not configured; this APK will be a UI preview only."
+            export NEXT_PUBLIC_SUPABASE_URL="https://build-placeholder.supabase.co"
+          fi
+          if [ -z "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ] && [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::warning::No public Supabase key is configured; this APK will not connect to the backend."
+            export NEXT_PUBLIC_SUPABASE_ANON_KEY="build-placeholder-public-key"
+          fi
+          npm run build
 
       - name: Install pinned Capacitor toolchain
         working-directory: web
@@ -71,7 +81,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: sama-business-android-debug
           path: web/android/app/build/outputs/apk/debug/app-debug.apk
