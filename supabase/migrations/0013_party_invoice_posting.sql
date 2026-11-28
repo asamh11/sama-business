@@ -5,7 +5,8 @@ begin;
 alter table public.invoices
   add column if not exists contact_id uuid,
   add column if not exists posting_idempotency_key text,
-  add column if not exists posting_request_hash bytea;
+  add column if not exists posting_request_hash bytea,
+  add column if not exists settlement_journal_entry_id uuid;
 
 do $$
 begin
@@ -20,7 +21,21 @@ begin
       references public.contacts(id,org_id);
   end if;
 end;
-$$;
+$;
+do $
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname='invoices_settlement_journal_fk'
+      and conrelid='public.invoices'::regclass
+  ) then
+    alter table public.invoices
+      add constraint invoices_settlement_journal_fk
+      foreign key (settlement_journal_entry_id,org_id)
+      references public.journal_entries(id,org_id);
+  end if;
+end;
+$;
 create index if not exists invoices_contact_idx on public.invoices(org_id,contact_id) where contact_id is not null;
 
 alter table public.org_settings
@@ -81,6 +96,7 @@ declare
   v_total bigint;
   v_entry uuid;
   v_cash_entry uuid;
+  v_settlement_entry uuid;
   v_hash bytea;
   v_tx_hash bytea;
   v_balance_tx uuid;
@@ -162,10 +178,12 @@ begin
     ) returning id into v_balance_tx;
 
     if v_paid>0 then
-      perform public.post_contact_payment(
+      v_balance_tx := public.post_contact_payment(
         v_contact_id,'receivable',v_inv.branch_id,p_cashbox_id,v_inv.currency,
         v_paid::text,v_inv.issue_date,p_key||':sales-receipt'
       );
+      select journal_entry_id into v_settlement_entry
+      from public.contact_transactions where id=v_balance_tx;
     end if;
   elsif v_paid>0 then
     select * into v_settings from public.org_settings where org_id=v_inv.org_id;
@@ -177,11 +195,13 @@ begin
         jsonb_build_object('account_id',v_settings.receivable_account_id,'currency',v_inv.currency,'debit','0','credit',v_paid::text)
       )
     );
+    v_settlement_entry := v_cash_entry;
   end if;
 
   update public.invoices
     set contact_id=v_contact_id,paid_minor=v_paid,due_date=v_due_date,
-        posting_idempotency_key=p_key,posting_request_hash=v_hash
+        posting_idempotency_key=p_key,posting_request_hash=v_hash,
+        settlement_journal_entry_id=v_settlement_entry
     where id=p_invoice;
   return v_entry;
 end;
@@ -213,6 +233,8 @@ declare
   v_count integer;
   v_entry uuid;
   v_cash_entry uuid;
+  v_payment uuid;
+  v_settlement_entry uuid;
   v_hash bytea;
   v_tx_hash bytea;
   v_lines jsonb;
@@ -354,10 +376,12 @@ begin
       v_due_date,'invoice',p_invoice,v_entry,p_key||':purchase-ap',v_tx_hash,auth.uid()
     );
     if v_paid>0 then
-      perform public.post_contact_payment(
+      v_payment := public.post_contact_payment(
         v_contact_id,'payable',v_inv.branch_id,p_cashbox_id,v_inv.currency,
         v_paid::text,v_inv.issue_date,p_key||':supplier-payment'
       );
+      select journal_entry_id into v_settlement_entry
+      from public.contact_transactions where id=v_payment;
     end if;
   elsif v_paid>0 then
     v_cash_entry:=public.post_journal_entry(
@@ -367,11 +391,13 @@ begin
         jsonb_build_object('account_id',v_cashbox.account_id,'currency',v_inv.currency,'debit','0','credit',v_paid::text)
       )
     );
+    v_settlement_entry := v_cash_entry;
   end if;
 
   update public.invoices set status='posted',total_minor=v_total,paid_minor=v_paid,
     journal_entry_id=v_entry,contact_id=v_contact_id,due_date=v_due_date,
-    posting_idempotency_key=p_key,posting_request_hash=v_hash
+    posting_idempotency_key=p_key,posting_request_hash=v_hash,
+    settlement_journal_entry_id=v_settlement_entry
   where id=p_invoice;
   insert into public.audit_logs(org_id,actor,action,entity,entity_id,data)
   values (v_inv.org_id,auth.uid(),'post','purchase_invoice',p_invoice,
