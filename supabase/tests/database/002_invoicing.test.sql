@@ -125,7 +125,7 @@ select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000002','0',
  (select id from contacts where creation_key='branch-test-customer'),
  current_date+30,'k-inv2',null
-)$, '23514', null, 'insufficient stock is rejected');
+)$$, '23514', null, 'insufficient stock is rejected');
 select is((select status from invoices where number = 'INV-2'), 'draft', 'rejected invoice stays a draft');
 
 -- Branch B has no stock, although Branch A has 10 units of the same product.
@@ -133,7 +133,7 @@ select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000003','0',
  (select id from contacts where creation_key='branch-test-customer'),
  current_date+30,'k-inv3',null
-)$, '23514', null, 'Branch B cannot sell stock held only by Branch A');
+)$$, '23514', null, 'Branch B cannot sell stock held only by Branch A');
 select is((select status from invoices where number = 'INV-3'), 'draft', 'branch stock rejection keeps invoice draft');
 
 select * from finish();
