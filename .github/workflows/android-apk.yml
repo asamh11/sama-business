@@ -26,7 +26,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
 
       - name: Set up Node
         uses: actions/setup-node@v4
