@@ -80,7 +80,21 @@ from public.organizations
 on conflict (org_id, currency_code) do update
 set enabled = true, is_default = true;
 
+create or replace function public.seed_organization_currency()
+returns trigger language plpgsql set search_path = public as $
+begin
+  insert into public.organization_currencies(org_id,currency_code,enabled,is_default)
+  values (new.id,coalesce(new.default_currency,new.base_currency),true,true)
+  on conflict (org_id,currency_code) do update set enabled=true,is_default=true;
+  return new;
+end;
+$;
+drop trigger if exists organizations_seed_currency on public.organizations;
+create trigger organizations_seed_currency after insert on public.organizations
+for each row execute function public.seed_organization_currency();
+
 alter table public.organization_currencies enable row level security;
+grant select on public.organization_currencies to authenticated;
 drop policy if exists organization_currencies_read on public.organization_currencies;
 create policy organization_currencies_read on public.organization_currencies
 for select to authenticated
@@ -162,6 +176,7 @@ create table if not exists public.contacts (
   created_by uuid not null references auth.users(id),
   created_at timestamptz not null default now(),
   creation_key text not null,
+  request_hash bytea not null,
   unique (id, org_id),
   unique (org_id, creation_key)
 );
@@ -390,19 +405,17 @@ begin
   where org_id = p_org and creation_key = p_key;
   if found then
     -- Do not silently reuse an idempotency key for a different contact payload.
-    if v_existing.name <> btrim(p_name) or v_existing.kind <> p_kind
-       or v_existing.currency <> p_currency
-       or v_existing.credit_limit_minor <> coalesce(p_credit_limit_minor,'0')::bigint then
+    if v_existing.request_hash <> v_hash then
       raise exception 'idempotency key reused with different contact data' using errcode = '23505';
     end if;
     return v_existing.id;
   end if;
 
   insert into public.contacts(
-    org_id,name,kind,phone,email,currency,credit_limit_minor,notes,created_by,creation_key
+    org_id,name,kind,phone,email,currency,credit_limit_minor,notes,created_by,creation_key,request_hash
   ) values (
     p_org,btrim(p_name),p_kind,nullif(btrim(coalesce(p_phone,'')),''),nullif(btrim(coalesce(p_email,'')), ''),
-    p_currency,coalesce(p_credit_limit_minor,'0')::bigint,nullif(btrim(coalesce(p_notes,'')),''),auth.uid(),p_key
+    p_currency,coalesce(p_credit_limit_minor,'0')::bigint,nullif(btrim(coalesce(p_notes,'')),''),auth.uid(),p_key,v_hash
   ) returning id into v_contact;
 
   if v_amount > 0 then
@@ -438,7 +451,7 @@ begin
     end if;
 
     v_entry := public.post_journal_entry(
-      p_org,p_branch,coalesce(p_opening_due_date,current_date),
+      p_org,p_branch,current_date,
       'Opening balance - ' || btrim(p_name),p_key || ':opening-gl',v_lines
     );
 
@@ -655,6 +668,8 @@ begin
   return jsonb_build_object('summary',v_summary,'contacts',v_contacts);
 end;
 $$;
+
+grant select on public.v_contact_balances, public.v_contact_open_items to authenticated;
 
 create or replace function public.get_contact_statement(
   p_org uuid, p_contact uuid, p_side text, p_currency text
