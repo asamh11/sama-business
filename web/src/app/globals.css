@@ -575,3 +575,37 @@ html body .sama-clean-topbar.sama-clean-topbar div:has(> svg:only-child) svg {
   color: #FFFFFF !important;
   stroke: #FFFFFF !important;
 }
+
+
+/* Sama Business cross-device shell: phone bottom actions, tablet grid, wide desktop workspace. */
+.sama-app-shell {
+  width: min(100% - 1.5rem, 1600px);
+  margin-inline: auto;
+}
+.sama-main-nav {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 25;
+  padding: 0.5rem;
+  border: 1px solid var(--sama-border);
+  border-radius: 16px;
+  background: rgba(255,255,255,.94);
+  backdrop-filter: blur(14px);
+}
+.sama-main-nav button {
+  min-height: 42px;
+  justify-content: flex-start;
+  border-radius: 12px;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+@media (min-width: 1024px) {
+  .sama-app-shell { width: min(100% - 3rem, 1600px); }
+  .sama-main-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (min-width: 1536px) {
+  .sama-app-shell { width: min(100% - 4rem, 1680px); }
+}
+@media (max-width: 640px) {
+  .sama-app-shell { width: 100%; padding-inline: .75rem; }
+  .sama-main-nav { border-radius: 0; padding-inline: .5rem; }
+}
