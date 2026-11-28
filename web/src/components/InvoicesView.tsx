@@ -3,7 +3,7 @@ import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useSt
 import { Camera, Loader2, Plus, Printer, RefreshCw, Save, ScanLine, Send, Settings2, ShoppingCart, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { invokeAiOcr } from "@/lib/aiBrain";
-import { computeInvoice } from "@/lib/invoice";
+import { computeInvoice, parsePercentToBp } from "@/lib/invoice";
 import { formatMinor, parseMinor } from "@/lib/money";
 
 type Branch = { id: string; name: string };
@@ -26,7 +26,7 @@ type Props = {
 
 const ZERO = BigInt(0);
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const pctBp = (v: string) => { const n = Number(v.trim() || "0"); if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("النسبة بين 0 و 100"); return Math.round(n * 100); };
+const pctBp = (value: string) => parsePercentToBp(value);
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
 export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, cashboxes, defaultCurrency, notify, askConfirm, onPosted }: Props) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { roundDiv, computeLine, computeInvoice, weightedAvgCost, stockAfterIssue } from "../src/lib/invoice.ts";
+import { roundDiv, computeLine, computeInvoice, weightedAvgCost, stockAfterIssue, parsePercentToBp, MAX_MINOR } from "../src/lib/invoice.ts";
 import { parseMinor } from "../src/lib/money.ts";
 
 const B = (n: number) => BigInt(n);
@@ -12,45 +12,56 @@ test("roundDiv rounds half away from zero, both signs", () => {
   assert.equal(roundDiv(B(-4), B(3)), B(-1));
 });
 
-test("line: qty x price, discount, tax are exact in minor units", () => {
-  // 1.5 x 10.00 = 15.00 ; خصم 10% = 1.50 ; خاضع 13.50 ; ضريبة 5% = 0.675 -> 0.68
-  const r = computeLine({ qtyMilli: B(1500), unitMinor: B(1000), discountBp: 1000, taxBp: 500 });
-  assert.deepEqual(r, { net: B(1500), discount: B(150), taxable: B(1350), tax: B(68), total: B(1418) });
+test("percentage input is parsed exactly without floating point", () => {
+  assert.equal(parsePercentToBp("10"), 1000);
+  assert.equal(parsePercentToBp("10.25"), 1025);
+  assert.equal(parsePercentToBp("0.01"), 1);
+  assert.equal(parsePercentToBp("100.00"), 10000);
+  for (const invalid of ["100.01", "-1", "1.001", "1e2", "1,5", "NaN"]) {
+    assert.throws(() => parsePercentToBp(invalid));
+  }
 });
 
-test("invoice total equals the sum of line totals (no tax recomputed on the sum)", () => {
+test("line: qty x price, discount, tax are exact in minor units", () => {
+  const result = computeLine({ qtyMilli: B(1500), unitMinor: B(1000), discountBp: 1000, taxBp: 500 });
+  assert.deepEqual(result, { net: B(1500), discount: B(150), taxable: B(1350), tax: B(68), total: B(1418) });
+});
+
+test("invoice total equals the sum of rounded line totals", () => {
   const lines = [
     { qtyMilli: B(1000), unitMinor: B(333), taxBp: 500 },
     { qtyMilli: B(1000), unitMinor: B(333), taxBp: 500 },
     { qtyMilli: B(1000), unitMinor: B(333), taxBp: 500 },
   ];
-  const inv = computeInvoice(lines);
-  assert.equal(inv.total, inv.lines.reduce((s, l) => s + l.total, B(0)));
-  assert.equal(inv.total, inv.subtotal - inv.discount + inv.tax);
+  const invoice = computeInvoice(lines);
+  assert.equal(invoice.total, invoice.lines.reduce((sum, line) => sum + line.total, B(0)));
+  assert.equal(invoice.total, invoice.subtotal - invoice.discount + invoice.tax);
 });
 
-test("invalid input is rejected", () => {
+test("invalid inputs and values beyond database BIGINT are rejected", () => {
   assert.throws(() => computeLine({ qtyMilli: B(0), unitMinor: B(100) }), /quantity/);
-  assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: B(-1) }), /price/);
+  assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: B(-1) }), /unit price/);
   assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: B(100), discountBp: 10001 }), /discount/);
   assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: B(100), taxBp: 1.5 }), /tax/);
   assert.throws(() => computeInvoice([]), /at least one/);
+  assert.throws(() => computeLine({ qtyMilli: B(1000), unitMinor: MAX_MINOR + 1n }), /unit price/);
+  assert.throws(() => computeInvoice([{ qtyMilli: B(1000), unitMinor: MAX_MINOR }, { qtyMilli: B(1000), unitMinor: 1n }]), /invoice subtotal/);
 });
 
-test("large amounts stay exact beyond 2^53", () => {
+test("large amounts stay exact beyond 2^53 when inside BIGINT", () => {
   const big = BigInt("9007199254740993");
-  const r = computeLine({ qtyMilli: B(1000), unitMinor: big });
-  assert.equal(r.total, big);
+  const result = computeLine({ qtyMilli: B(1000), unitMinor: big });
+  assert.equal(result.total, big);
 });
 
 test("weighted average cost and negative-stock guard", () => {
-  // 10 وحدات بتكلفة 100، ندخل 10 بتكلفة 200 -> 150
   assert.equal(weightedAvgCost(B(10000), B(100), B(10000), B(200)), B(150));
   assert.equal(stockAfterIssue(B(5000), B(2000)), B(3000));
   assert.throws(() => stockAfterIssue(B(1000), B(1001)), /insufficient/);
-  assert.throws(() => stockAfterIssue(B(1000), B(0)), /positive/);
+  assert.throws(() => stockAfterIssue(B(1000), B(0)), /issued quantity/);
+  assert.throws(() => weightedAvgCost(B(10000), B(-1), B(1000), B(200)), /average unit cost/);
+  assert.throws(() => weightedAvgCost(B(10000), B(100), B(0), B(200)), /incoming quantity/);
 });
-
 
 test("money parser rejects malformed thousands separators and preserves large values", () => {
   assert.equal(parseMinor("1,234.56", 2), 123456n);

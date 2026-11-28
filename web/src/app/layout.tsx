@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Tajawal } from "next/font/google";
 import "./globals.css";
+import "./sama-visual-refresh.css";
+import "./sama-visual-refresh-v2.css";
 import { PwaRegister } from "@/components/PwaRegister";
 
 const tajawal = Tajawal({

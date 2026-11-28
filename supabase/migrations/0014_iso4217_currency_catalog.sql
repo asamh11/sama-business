@@ -73,7 +73,7 @@ values
   ('KES',2,'Kenyan Shilling','KES',true),
   ('KGS',2,'Som','KGS',true),
   ('KHR',2,'Riel','KHR',true),
-  ('KMF',0,'''Comorian Franc ''','KMF',true),
+  ('KMF',0,'Comorian Franc','KMF',true),
   ('KPW',2,'North Korean Won','KPW',true),
   ('KRW',0,'Won','₩',true),
   ('KWD',3,'Kuwaiti Dinar','د.ك',true),
