@@ -108,7 +108,7 @@ create or replace function public.post_contact_payment_for_item(
   p_key text,
   p_target_transaction uuid
 ) returns uuid
-language plpgsql security definer set search_path=public,extensions as $
+language plpgsql security definer set search_path=public,extensions as $$
 declare
   v_contact public.contacts%rowtype;
   v_cashbox public.cashboxes%rowtype;
