@@ -66,6 +66,12 @@ values
   'c2000000-0000-0000-0000-000000000001'),
  ('12000000-0000-0000-0000-000000000002','a2000000-0000-0000-0000-000000000001',
   'e2000000-0000-0000-0000-000000000001','purchase','PUR-1','Supplier One','USD',current_date,current_date+30,'draft',1050,200,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000003','a2000000-0000-0000-0000-000000000001',
+  'e2000000-0000-0000-0000-000000000001','sales','SALE-CASH','Walk-in','USD',current_date,null,'draft',1050,1050,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000004','a2000000-0000-0000-0000-000000000001',
+  'e2000000-0000-0000-0000-000000000001','sales','SALE-UNLINKED',null,'USD',current_date,null,'draft',1050,200,
   'c2000000-0000-0000-0000-000000000001');
 
 insert into invoice_lines(invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp)
@@ -73,7 +79,11 @@ values
  ('12000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001',
   'f2000000-0000-0000-0000-000000000001',1000,1000,0,500),
  ('12000000-0000-0000-0000-000000000002','a2000000-0000-0000-0000-000000000001',
-  'f2000000-0000-0000-0000-000000000001',2000,500,0,500);
+  'f2000000-0000-0000-0000-000000000001',2000,500,0,500),
+ ('12000000-0000-0000-0000-000000000003','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,500),
+ ('12000000-0000-0000-0000-000000000004','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',1000,1000,0,500);
 
 select public.test_as('c2000000-0000-0000-0000-000000000001');
 
@@ -140,6 +150,31 @@ select is(public.post_purchase_invoice(
  (select id from contacts where creation_key='purchase-supplier-1'),
  current_date+30,(select id from cashboxes where name='Main USD')
 ),(select journal_entry_id from invoices where number='PUR-1'),'same purchase request is idempotent');
+
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000003','1050',null,null,'sale-cash-1',
+ (select id from cashboxes where name='Main USD')
+),null,'walk-in cash sale posts without a customer account');
+
+select is((select settlement_journal_entry_id from invoices where number='SALE-CASH'),
+ (select id from journal_entries where memo='Cash sale receipt - SALE-CASH'),
+ 'cash sale stores its settlement journal reference');
+
+select is((select sum(debit)::text from journal_lines
+ where entry_id=(select settlement_journal_entry_id from invoices where number='SALE-CASH')),
+ '1050','cash sale settlement debits the cashbox');
+
+select throws_ok($select public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000004','200',null,null,'sale-unlinked-partial',
+ (select id from cashboxes where name='Main USD')
+)$,'22023',null,'partial sale without a registered customer is rejected');
+
+select is((select status from invoices where number='SALE-UNLINKED'),'draft','failed partial sale remains a draft');
+select is((select count(*)::int from journal_entries where memo='Sales invoice SALE-UNLINKED'),'0','failed partial sale leaves no journal entry');
+select is((select qty_milli::text from v_stock_on_hand
+ where org_id='a2000000-0000-0000-0000-000000000001'
+ and product_id='f2000000-0000-0000-0000-000000000001'
+ and branch_id='e2000000-0000-0000-0000-000000000001'),'10000','failed partial sale leaves stock unchanged');
 
 select is((select sum(debit)::text from journal_lines where entry_id=(select journal_entry_id from invoices where number='PUR-1')),
  (select sum(credit)::text from journal_lines where entry_id=(select journal_entry_id from invoices where number='PUR-1')),
