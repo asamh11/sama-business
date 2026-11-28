@@ -95,6 +95,12 @@ select is((select status from invoices where number = 'INV-1'), 'posted', 'invoi
 select is((select total_minor from invoices where number = 'INV-1')::int, 1890, 'invoice total is 18.90');
 select is((select sum(debit) from journal_lines where entry_id = (select journal_entry_id from invoices where number = 'INV-1'))::int, 2690, 'debits = 18.90 + 8.00 cogs');
 select is((select sum(credit) from journal_lines where entry_id = (select journal_entry_id from invoices where number = 'INV-1'))::int, 2690, 'credits equal debits');
+select is((select settlement_journal_entry_id from invoices where number='INV-1'),
+ (select id from journal_entries where memo='Cash sale receipt - INV-1'),
+ 'cash invoice keeps its settlement journal reference');
+select is((select sum(debit)::int from journal_lines
+ where entry_id=(select settlement_journal_entry_id from invoices where number='INV-1')),
+ 1890,'cash invoice settlement debits the cashbox');
 select is((select qty_milli from v_stock_on_hand
   where product_id = 'f0000000-0000-0000-0000-000000000001' and branch_id is null),
   '8000', 'unassigned legacy stock remains in its own bucket');
