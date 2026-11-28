@@ -8,16 +8,16 @@ import { formatMinor, parseMinor } from "@/lib/money";
 
 type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
-type Currency = { code: string; decimals: number };
+type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = { id: string; sku: string; name: string; unit?: string; currency: string; price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock?: boolean };
-type ContactBrief = { id: string; name: string; currency: string; balance_minor: string | number; credit_limit_minor?: string | number };
+type ContactBrief = { id: string; name: string; currency: string; credit_limit_minor?: string | number };
 type Invoice = { id: string; kind: "sales" | "purchase"; number: string; party_name: string | null; currency: string; issue_date: string; due_date?: string | null; status: string; total_minor: string | number; paid_minor?: string | number; verification_code?: string | null };
 type Cfg = { receivable_account_id: string; sales_account_id: string; tax_account_id: string; inventory_account_id: string; cogs_account_id: string; payable_account_id: string };
 type DraftLine = { productId: string; itemQuery: string; qty: string; unitPrice: string; discPct: string; taxPct: string };
 type PayMode = "cash" | "partial" | "credit";
 type Props = {
   kind: "sales" | "purchase"; orgId: string; userId: string; role: string | null;
-  branches: Branch[]; accounts: Account[]; currencies: Currency[];
+  branches: Branch[]; accounts: Account[]; currencies: Currency[]; defaultCurrency: string;
   notify: (type: "ok" | "err", text: string) => void;
   askConfirm: (title: string, msg: string, run: () => void) => void;
   onPosted: () => void;
@@ -28,7 +28,7 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const pctBp = (v: string) => { const n = Number(v.trim() || "0"); if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("النسبة بين 0 و 100"); return Math.round(n * 100); };
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
-export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, notify, askConfirm, onPosted }: Props) {
+export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, defaultCurrency, notify, askConfirm, onPosted }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [busy, setBusy] = useState(false);
@@ -43,7 +43,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const [showCfg, setShowCfg] = useState(false);
   const [cfg, setCfg] = useState<Cfg>({ receivable_account_id: "", sales_account_id: "", tax_account_id: "", inventory_account_id: "", cogs_account_id: "", payable_account_id: "" });
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
-  const [curr, setCurr] = useState(currencies[0]?.code ?? "USD");
+  const [curr, setCurr] = useState(defaultCurrency || currencies[0]?.code || "USD");
   const [num, setNum] = useState("");
   const [party, setParty] = useState("");
   const [contactId, setContactId] = useState("");
@@ -60,7 +60,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
   const productsRef = useRef<Product[]>(products);
   productsRef.current = products;
-  const didAutoCurr = useRef(false);
+
 
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
   const canWrite = role ? (kind === "purchase" ? ["owner", "admin", "accountant"].includes(role) : ["owner", "admin", "accountant", "cashier"].includes(role)) : false;
@@ -74,6 +74,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   }, []);
 
   useEffect(() => () => stopBcCam(), [stopBcCam]);
+  useEffect(() => { if (defaultCurrency && currencies.some((x) => x.code === defaultCurrency)) setCurr(defaultCurrency); }, [defaultCurrency, currencies]);
 
   const load = useCallback(async () => {
     if (!orgId) return;
@@ -84,7 +85,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       supabase.from("invoices").select("id,kind,number,party_name,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
       supabase.from("org_settings").select("*").eq("org_id", orgId).maybeSingle(),
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
-      supabase.from("contacts").select("id,name,currency,balance_minor,credit_limit_minor").eq("org_id", orgId).order("name"),
+      supabase.from("contacts").select("id,name,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
     if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
@@ -100,10 +101,6 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       const hd = hRes.data as { top_products?: Product[]; top_customers?: Array<{ name: string }>; preferred_currency?: string | null };
       setHabits(hd.top_products ?? []);
       setTopCustomers((hd.top_customers ?? []).map((x) => x.name));
-      if (!didAutoCurr.current && hd.preferred_currency && currencies.some((c) => c.code === hd.preferred_currency)) {
-        didAutoCurr.current = true;
-        setCurr(hd.preferred_currency);
-      }
     }
     if (cRes.data) {
       const d = cRes.data as Record<string, string | null>;
@@ -467,7 +464,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
               </datalist>
             </div>
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-            <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select>
+            <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
             <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]" />
             {kind === "sales" && (
               <select value={payMode} onChange={(e) => setPayMode(e.target.value as PayMode)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">
