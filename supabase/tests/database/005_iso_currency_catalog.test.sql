@@ -42,14 +42,23 @@ select public.test_as('c5000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.set_organization_currencies(
  'a5000000-0000-0000-0000-000000000001',array['USD','BGN'],'USD')$$,
  '22023',null,'non-BGN organizations cannot enable a historical BGN currency');
-select lives_ok($$select public.set_organization_currencies(
- 'a5000000-0000-0000-0000-000000000001',array['USD','EUR','JPY','KWD'],'EUR')$$,
+select lives_ok($select public.set_organization_currencies(
+ 'a5000000-0000-0000-0000-000000000001',array['USD','EUR','JPY','KWD'],'EUR')$,
  'organization can enable current global currencies with a separate transaction default');
+select is((select currency_code from organization_currencies
+ where org_id='a5000000-0000-0000-0000-000000000001' and is_default),'EUR',
+ 'one default currency row matches the organization default');
 
 select public.test_as('c5000000-0000-0000-0000-000000000002');
-select lives_ok($$select public.set_organization_currencies(
- 'b5000000-0000-0000-0000-000000000001',array['BGN','EUR'],'EUR')$$,
+select lives_ok($select public.set_organization_currencies(
+ 'b5000000-0000-0000-0000-000000000001',array['BGN','EUR'],'EUR')$,
  'legacy BGN-base organization can keep historical base and choose active EUR default');
+select is((select count(*)::int from organization_currencies
+ where org_id='b5000000-0000-0000-0000-000000000001' and enabled and is_default),1,
+ 'legacy organization has exactly one enabled default currency');
+select is((select currency_code from organization_currencies
+ where org_id='b5000000-0000-0000-0000-000000000001' and is_default),'EUR',
+ 'legacy organization default metadata follows its EUR transaction default');
 select is((select default_currency from organizations where id='b5000000-0000-0000-0000-000000000001'),'EUR','new transaction default can be EUR while base remains BGN');
 select is((select base_currency from organizations where id='b5000000-0000-0000-0000-000000000001'),'BGN','historical accounting base currency is not rewritten');
 
