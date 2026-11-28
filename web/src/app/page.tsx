@@ -175,7 +175,7 @@ export default function HomePage() {
   const loadOrgData = useCallback(async (orgId: string) => {
     if (!orgId) return;
     setBusy(true);
-    const [bRes, aRes, cRes, eRes, lRes, auRes] = await Promise.all([
+    const [bRes, aRes, cRes, eRes, lRes, auRes, curRes] = await Promise.all([
       supabase.from("branches").select("*").eq("org_id", orgId).order("name"),
       supabase.from("accounts").select("*").eq("org_id", orgId).order("code"),
       supabase.from("cashboxes").select("*").eq("org_id", orgId).order("name"),
