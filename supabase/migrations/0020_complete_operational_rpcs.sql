@@ -395,7 +395,7 @@ begin
   insert into public.stock_movements(org_id,product_id,branch_id,qty_milli,unit_cost_minor,created_by)
   values(p_org,v_product.id,p_branch,v_qty,v_cost,auth.uid());
   select coalesce(sum(qty_milli),0)::bigint into v_after from public.stock_movements
-  where org_id=p_org and product_id=v_product.id;
+  where org_id=p_org and product_id=v_product.id and branch_id=p_branch;
 
   if coalesce(p_post_entry,true) then
     select * into v_settings from public.org_settings where org_id=p_org;
