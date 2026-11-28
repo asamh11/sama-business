@@ -640,7 +640,7 @@ export default function HomePage() {
   }
 
   return (
-    <div dir={dir} className="max-w-5xl mx-auto p-4 pb-16 space-y-5">
+    <div dir={dir} className="sama-app-shell w-full max-w-[1600px] mx-auto px-3 py-4 sm:px-5 lg:px-8 lg:py-6 pb-24 space-y-5">
       {/* Header */}
       <header className="sama-clean-topbar sama-royal-header bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
