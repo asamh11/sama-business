@@ -12,6 +12,10 @@ on:
       - ".github/workflows/android-apk.yml"
       - "docs/ANDROID_APP_BUILD.md"
 
+concurrency:
+  group: sama-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
