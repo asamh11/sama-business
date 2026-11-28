@@ -288,7 +288,7 @@ begin
   if auth.uid() is null or not public.has_role(p_org,array['owner','admin','accountant']::public.member_role[]) then
     raise exception 'forbidden' using errcode='42501';
   end if;
-  if p_amount_minor is null or p_amount_minor !~ '^[1-9][0-9]{0,18} raise exception 'expense must be positive' using errcode='22023'; end if;
+  if p_amount_minor is null or p_amount_minor !~ '^[1-9][0-9]{0,18}
   v_amount:=p_amount_minor::bigint;
   if not exists(select 1 from public.branches where id=p_branch and org_id=p_org) then raise exception 'invalid branch' using errcode='22023'; end if;
   if not exists(select 1 from public.organization_currencies where org_id=p_org and currency_code=upper(p_currency) and enabled) then raise exception 'currency is not enabled' using errcode='22023'; end if;
@@ -437,8 +437,7 @@ grant execute on function public.post_smart_debt_in(uuid,uuid,date,text,text,tex
 revoke all on function public.post_debt_collection(uuid,uuid,uuid,date,text,text) from public,anon;
 grant execute on function public.post_debt_collection(uuid,uuid,uuid,date,text,text) to authenticated;
 revoke all on function public.barcode_stock_in(uuid,uuid,text,text,text,text,text,text,boolean,text) from public,anon;
-grant execute on function public.barcode_stock_in(uuid,uuid,text,text,text,text,text,text,boolean,text) to authenticated;
- then raise exception 'expense must be positive' using errcode='22023'; end if;
+grant execute on function public.barcode_stock_in(uuid,uuid,text,text,text,text,text,text,boolean,text) to authenticated; then raise exception 'expense must be positive' using errcode='22023'; end if;
   v_amount:=p_amount_minor::bigint;
   if not exists(select 1 from public.branches where id=p_branch and org_id=p_org) then raise exception 'invalid branch' using errcode='22023'; end if;
   if not exists(select 1 from public.organization_currencies where org_id=p_org and currency_code=upper(p_currency) and enabled) then raise exception 'currency is not enabled' using errcode='22023'; end if;
@@ -521,6 +520,7 @@ begin
   end if;
   if p_barcode is null or length(btrim(p_barcode)) not between 1 and 100
      or p_name is null or length(btrim(p_name)) not between 1 and 200
+     or p_currency is null or p_qty_milli is null or p_price_minor is null or p_cost_minor is null
      or p_qty_milli !~ '^[1-9][0-9]{0,18}$'
      or p_price_minor !~ '^(0|[1-9][0-9]{0,18})$'
      or p_cost_minor !~ '^(0|[1-9][0-9]{0,18})$' then
@@ -544,7 +544,7 @@ begin
   insert into public.stock_movements(org_id,product_id,branch_id,qty_milli,unit_cost_minor,created_by)
   values(p_org,v_product.id,p_branch,v_qty,v_cost,auth.uid());
   select coalesce(sum(qty_milli),0)::bigint into v_after from public.stock_movements
-  where org_id=p_org and product_id=v_product.id;
+  where org_id=p_org and product_id=v_product.id and branch_id=p_branch;
 
   if coalesce(p_post_entry,true) then
     select * into v_settings from public.org_settings where org_id=p_org;
