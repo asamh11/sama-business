@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/update-6-global-platform
-      - feat/update-6-global-platform-v3
-      - feat/update-6-global-platform-v2
       - feat/update-6-global-platform-v3
       - feat/party-subledger-foundation
       - main
