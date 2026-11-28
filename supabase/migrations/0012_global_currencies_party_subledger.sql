@@ -81,14 +81,14 @@ on conflict (org_id, currency_code) do update
 set enabled = true, is_default = true;
 
 create or replace function public.seed_organization_currency()
-returns trigger language plpgsql set search_path = public as $
+returns trigger language plpgsql set search_path = public as $$
 begin
   insert into public.organization_currencies(org_id,currency_code,enabled,is_default)
   values (new.id,coalesce(new.default_currency,new.base_currency),true,true)
   on conflict (org_id,currency_code) do update set enabled=true,is_default=true;
   return new;
 end;
-$;
+$$;
 drop trigger if exists organizations_seed_currency on public.organizations;
 create trigger organizations_seed_currency after insert on public.organizations
 for each row execute function public.seed_organization_currency();
@@ -152,7 +152,7 @@ begin
 
   insert into public.audit_logs(org_id, actor, action, entity, entity_id, data)
   values (p_org, auth.uid(), 'set_currencies', 'organization', p_org,
-    jsonb_build_object('enabled', (select jsonb_agg(code order by code) from public.organization_currencies where org_id = p_org and enabled),
+    jsonb_build_object('enabled', (select jsonb_agg(currency_code order by currency_code) from public.organization_currencies where org_id = p_org and enabled),
                        'default', p_default_code));
 end;
 $$;
