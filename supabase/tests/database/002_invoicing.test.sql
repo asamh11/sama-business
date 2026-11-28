@@ -72,19 +72,19 @@ where id = '1a000000-0000-0000-0000-000000000003';
 
 -- الصلاحيات والعزل
 select public.test_as('c0000000-0000-0000-0000-000000000003');
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000001','1890',null,null,'k-v',
  (select id from cashboxes where name='Legacy Cash')
-)$, '42501', null, 'viewer cannot post an invoice');
+)$$, '42501', null, 'viewer cannot post an invoice');
 select public.test_as('c0000000-0000-0000-0000-000000000004');
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000001','1890',null,null,'k-b',
  (select id from cashboxes where name='Legacy Cash')
-)$, '42501', null, 'another org owner cannot post it');
+)$$, '42501', null, 'another org owner cannot post it');
 
 -- الترحيل الناجح عبر واجهة RPC الوحيدة المسموح بها للعملاء
 select public.test_as('c0000000-0000-0000-0000-000000000001');
-select throws_ok($select public.post_sales_invoice('1a000000-0000-0000-0000-000000000001','legacy-direct')$,
+select throws_ok($$select public.post_sales_invoice('1a000000-0000-0000-0000-000000000001','legacy-direct')$$,
  '42501', null, 'low-level sales posting cannot be called directly by clients');
 
 select isnt(public.post_sales_invoice_pro(
@@ -115,7 +115,7 @@ select isnt(public.create_contact(
  null,null,'0',null,'0',null,null,'e0000000-0000-0000-0000-000000000001','branch-test-customer'
 ),null,'create party for unpaid branch sales tests');
 
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000002','0',
  (select id from contacts where creation_key='branch-test-customer'),
  current_date+30,'k-inv2',null
@@ -123,7 +123,7 @@ select throws_ok($select public.post_sales_invoice_pro(
 select is((select status from invoices where number = 'INV-2'), 'draft', 'rejected invoice stays a draft');
 
 -- Branch B has no stock, although Branch A has 10 units of the same product.
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($$select public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000003','0',
  (select id from contacts where creation_key='branch-test-customer'),
  current_date+30,'k-inv3',null
