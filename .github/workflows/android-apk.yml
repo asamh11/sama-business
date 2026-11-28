@@ -1,0 +1,79 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/update-6-global-platform
+      - feat/party-subledger-foundation
+      - main
+    paths:
+      - "web/**"
+      - ".github/workflows/android-apk.yml"
+      - "docs/ANDROID_APP_BUILD.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build installable Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build static web application for Capacitor
+        working-directory: web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-placeholder-public-key
+          SAMA_BUILD_TARGET: capacitor
+        run: npm run build
+
+      - name: Install pinned Capacitor toolchain
+        working-directory: web
+        run: npm install --no-save --package-lock=false @capacitor/core@8.6.3 @capacitor/cli@8.6.3 @capacitor/android@8.6.3
+
+      - name: Generate Android project and sync web assets
+        working-directory: web
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: web/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sama-business-android-debug
+          path: web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
