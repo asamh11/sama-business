@@ -44,12 +44,13 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
 
   const loadSmartData = useCallback(async () => {
     if (!orgId) return;
-    const [cRes, pRes, sRes] = await Promise.all([
-      supabase.from("contacts").select("id,name,phone,balance_minor,currency").eq("org_id", orgId).order("balance_minor", { ascending: false }),
+    const [dRes, pRes, sRes] = await Promise.all([
+      supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("products").select("id,name,track_stock").eq("org_id", orgId),
       supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
     ]);
-    setContacts((cRes.data as ContactRow[]) ?? []);
+    const debtRows = (dRes.data as { contacts?: ContactRow[] } | null)?.contacts ?? [];
+    setContacts(debtRows);
     setProducts((pRes.data as ProductBrief[]) ?? []);
     const sm: Record<string, string> = {};
     for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;

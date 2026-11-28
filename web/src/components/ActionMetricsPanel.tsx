@@ -47,13 +47,14 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     if (!orgId) return;
     setBusy(true);
     const t0 = performance.now();
-    const [invR, jeR, mvR, prR, stR, ctR, auR] = await Promise.all([
+    const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
       supabase.from("invoices").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).limit(500),
       supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).limit(500),
       supabase.from("stock_movements").select("created_at").eq("org_id", orgId).limit(500),
       supabase.from("products").select("id,track_stock").eq("org_id", orgId),
       supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
-      supabase.from("contacts").select("balance_minor").eq("org_id", orgId),
+      supabase.from("contacts").select("id").eq("org_id", orgId),
+      supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(50),
     ]);
     setLatencyMs(Math.max(1, Math.round(performance.now() - t0)));
@@ -65,9 +66,11 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     const sm: Record<string, bigint> = {};
     for (const r of (stR.data as Array<{ product_id: string; qty_milli: string }>) ?? []) sm[r.product_id] = BigInt(r.qty_milli);
     setLowStockCount(prods.filter((p) => p.track_stock && (sm[p.id] ?? ZERO) <= BigInt(5000)).length);
-    const cts = (ctR.data as Array<{ balance_minor: string | number }>) ?? [];
-    setContactsTotal(cts.length);
-    setContactsSettled(cts.filter((c) => BigInt(c.balance_minor) === ZERO).length);
+    const allContacts = (ctR.data as Array<{ id: string }>) ?? [];
+    const openContacts = (debtR.data as { contacts?: Array<{ id: string }> } | null)?.contacts ?? [];
+    const openIds = new Set(openContacts.map((c) => c.id));
+    setContactsTotal(allContacts.length);
+    setContactsSettled(debtR.error ? 0 : allContacts.filter((c) => !openIds.has(c.id)).length);
     setAudits((auR.data as AuditRow[]) ?? []);
     setBusy(false);
   }, [orgId]);
