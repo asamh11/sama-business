@@ -75,6 +75,26 @@ create trigger org_settings_input_tax_type
 before insert or update on public.org_settings
 for each row execute function public.validate_input_tax_account();
 
+-- A disabled currency may remain on historical rows, but cannot be selected for a new product.
+create or replace function public.validate_new_product_currency()
+returns trigger language plpgsql security invoker set search_path=public as $
+begin
+  if tg_op='INSERT' or new.currency is distinct from old.currency then
+    if not exists (
+      select 1 from public.organization_currencies
+      where org_id=new.org_id and currency_code=new.currency and enabled
+    ) then
+      raise exception 'product currency is not enabled for this organization' using errcode='22023';
+    end if;
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists products_currency_enabled on public.products;
+create trigger products_currency_enabled
+before insert or update on public.products
+for each row execute function public.validate_new_product_currency();
+
 -- SALES: invoice posting plus AR subledger and optional cash receipt in one DB transaction.
 create or replace function public.post_sales_invoice_pro(
   p_invoice uuid,
@@ -106,6 +126,10 @@ begin
     raise exception 'forbidden' using errcode='42501';
   end if;
   if v_inv.kind<>'sales' then raise exception 'not a sales invoice' using errcode='22023'; end if;
+  if not exists (
+    select 1 from public.organization_currencies
+    where org_id=v_inv.org_id and currency_code=v_inv.currency and enabled
+  ) then raise exception 'invoice currency is not enabled for this organization' using errcode='22023'; end if;
   if p_key is null or length(btrim(p_key)) not between 1 and 150
      or p_paid_minor is null or p_paid_minor !~ '^(0|[1-9][0-9]{0,18})$' then
     raise exception 'invalid posting key or paid amount' using errcode='22023';
@@ -245,6 +269,10 @@ begin
     raise exception 'forbidden' using errcode='42501';
   end if;
   if v_inv.kind<>'purchase' then raise exception 'not a purchase invoice' using errcode='22023'; end if;
+  if not exists (
+    select 1 from public.organization_currencies
+    where org_id=v_inv.org_id and currency_code=v_inv.currency and enabled
+  ) then raise exception 'invoice currency is not enabled for this organization' using errcode='22023'; end if;
   if p_key is null or length(btrim(p_key)) not between 1 and 150
      or p_paid_minor is null or p_paid_minor !~ '^(0|[1-9][0-9]{0,18})$' then
     raise exception 'invalid posting key or paid amount' using errcode='22023';
