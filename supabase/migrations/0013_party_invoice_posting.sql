@@ -89,7 +89,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists products_currency_enabled on public.products;
 create trigger products_currency_enabled
 before insert or update on public.products
