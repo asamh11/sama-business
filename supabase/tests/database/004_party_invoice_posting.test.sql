@@ -122,6 +122,10 @@ select is((select sum(direction::bigint*amount_minor)::text from contact_transac
  and account_side='receivable' and currency='USD'),'650','customer subledger carries the unpaid sales balance');
 select is((select sum(amount_minor)::text from contact_allocations
  where payment_transaction_id=(select id from contact_transactions where idempotency_key='sale-post-1:sales-receipt')),'400','customer receipt is allocated to open item');
+select is((select sum(a.amount_minor)::text from contact_allocations a
+ where a.payment_transaction_id=(select id from contact_transactions where idempotency_key='sale-post-1:sales-receipt')
+ and a.open_transaction_id=(select id from contact_transactions where idempotency_key='sale-post-1:sales-ar')),
+ '400','sales receipt is allocated to the exact invoice that generated it');
 select is((select qty_milli::text from v_stock_on_hand
  where org_id='a2000000-0000-0000-0000-000000000001'
  and product_id='f2000000-0000-0000-0000-000000000001'
@@ -146,6 +150,10 @@ select is((select paid_minor::text from invoices where number='PUR-1'),'200','su
 select is((select sum(direction::bigint*amount_minor)::text from contact_transactions
  where contact_id=(select id from contacts where creation_key='purchase-supplier-1')
  and account_side='payable' and currency='USD'),'850','supplier subledger carries unpaid purchase balance');
+select is((select sum(a.amount_minor)::text from contact_allocations a
+ where a.payment_transaction_id=(select id from contact_transactions where idempotency_key='purchase-post-1:supplier-payment')
+ and a.open_transaction_id=(select id from contact_transactions where idempotency_key='purchase-post-1:purchase-ap')),
+ '200','supplier payment is allocated to the exact purchase invoice');
 select is((select qty_milli::text from v_stock_on_hand
  where org_id='a2000000-0000-0000-0000-000000000001'
  and product_id='f2000000-0000-0000-0000-000000000001'
