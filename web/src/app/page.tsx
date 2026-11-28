@@ -35,7 +35,7 @@ type Currency = { code: string; decimals: number; display_name?: string; symbol?
 type Org = { id: string; name: string; base_currency: string; default_currency?: string; created_at: string };
 type Branch = { id: string; org_id: string; name: string };
 type Account = { id: string; org_id: string; code: string; name: string; type: string; is_active: boolean };
-type Cashbox = { id: string; org_id: string; branch_id: string; name: string; currency: string; account_id: string };
+type Cashbox = { id: string; org_id: string; branch_id: string | null; name: string; currency: string; account_id: string };
 type JournalEntry = {
   id: string;
   branch_id: string;
