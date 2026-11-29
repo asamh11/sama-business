@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor } from "@/lib/money";
+import { isZeroMinorInteger } from "@/lib/financial-status";
 
 type Currency = { code: string; decimals: number };
 type StoreFin = {
@@ -94,8 +95,7 @@ export function RoyalHomeDashboard({
   const netVal = fin ? formatMinor(fin.net_profit, d) : unknownValue;
   const invVal = fin ? formatMinor(fin.inventory_value, d) : unknownValue;
   const recVal = fin ? formatMinor(fin.receivables, d) : unknownValue;
-  const imbalanceIsValid = fin !== null && /^-?\\d+$/.test(fin.imbalance);
-  const balanced = imbalanceIsValid && BigInt(fin!.imbalance) === ZERO;
+  const balanced = fin !== null && isZeroMinorInteger(fin.imbalance);
   const balanceStatus = balanced
     ? "ميزان المراجعة متوازن حسب البيانات المحملة"
     : dataStatus === "error"
