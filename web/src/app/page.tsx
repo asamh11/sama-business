@@ -341,6 +341,35 @@ export default function HomePage() {
   }, [branches]);
 
   useEffect(() => {
+    const storageKey = activeOrgId ? `sama.pendingCashTransfer:${activeOrgId}` : "";
+    if (storageKey) {
+      try {
+        const raw = sessionStorage.getItem(storageKey);
+        if (raw) {
+          const pending = JSON.parse(raw) as {
+            key?: unknown; sourceId?: unknown; targetId?: unknown;
+            amount?: unknown; memo?: unknown; date?: unknown;
+          };
+          if (
+            typeof pending.key === "string" && pending.key.length > 0 &&
+            typeof pending.sourceId === "string" && typeof pending.targetId === "string" &&
+            typeof pending.amount === "string" && typeof pending.memo === "string" &&
+            typeof pending.date === "string"
+          ) {
+            setTransferRequestKey(pending.key);
+            setTransferSourceId(pending.sourceId);
+            setTransferTargetId(pending.targetId);
+            setTransferAmount(pending.amount);
+            setTransferMemo(pending.memo);
+            setTransferDate(pending.date);
+            return;
+          }
+          sessionStorage.removeItem(storageKey);
+        }
+      } catch {
+        // Storage is optional; the live component state still preserves the request.
+      }
+    }
     setTransferSourceId("");
     setTransferTargetId("");
     setTransferAmount("");
@@ -556,6 +585,14 @@ export default function HomePage() {
       const transfer = buildCashboxTransfer(source, destination, amountMinor);
       const key = transferRequestKey || crypto.randomUUID();
       setTransferRequestKey(key);
+      try {
+        sessionStorage.setItem(`sama.pendingCashTransfer:${activeOrgId}`, JSON.stringify({
+          key, sourceId: source.id, targetId: destination.id,
+          amount: transferAmount, memo: transferMemo, date: transferDate,
+        }));
+      } catch {
+        // The idempotency key remains in component state even when storage is unavailable.
+      }
       setBusy(true);
       const { error } = await supabase.rpc("post_journal_entry_safe", {
         p_org: activeOrgId,
@@ -574,6 +611,7 @@ export default function HomePage() {
       setTransferMemo("");
       setTransferDate(todayISO());
       setTransferRequestKey("");
+      try { sessionStorage.removeItem(`sama.pendingCashTransfer:${activeOrgId}`); } catch { /* ignore unavailable storage */ }
       await loadOrgData(activeOrgId);
     } catch (error) {
       setBusy(false);
