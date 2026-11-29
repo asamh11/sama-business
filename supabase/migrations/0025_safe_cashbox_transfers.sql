@@ -87,14 +87,23 @@ declare
 begin
   select * into e
   from public.journal_entries
-  where id=p_entry
-  for update;
+  where id=p_entry;
 
   if not found then
     raise exception 'entry not found' using errcode = 'P0002';
   end if;
   if not public.has_role(e.org_id,array['owner','admin','accountant']::public.member_role[]) then
     raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  -- Acquire the entry lock only after organization authorization succeeds.
+  select * into e
+  from public.journal_entries
+  where id=p_entry
+  for update;
+
+  if not found then
+    raise exception 'entry not found' using errcode = 'P0002';
   end if;
   if coalesce(btrim(p_key),'') = '' then
     raise exception 'idempotency key required' using errcode = '22023';
