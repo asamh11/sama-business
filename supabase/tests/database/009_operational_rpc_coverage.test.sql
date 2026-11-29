@@ -72,10 +72,10 @@ select is(
   'retrying the same adjustment key returns the original result without duplicate stock'
 );
 select throws_ok(
-  $select public.record_inventory_adjustment(
+  $$select public.record_inventory_adjustment(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
     current_setting('test.stock_product_id')::uuid,'4000','300','changed request',current_date,'ops-stock-adjust-in'
-  )$,
+   )$$,
   '23505',null,
   'reusing an adjustment key with different values is rejected'
 );
@@ -118,10 +118,18 @@ select is(
   'stock write-off posts matching COGS debit'
 );
 select throws_ok(
-  $select public.record_inventory_adjustment(
+  $$select public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,'1000','not-a-number','invalid cost',current_date,'ops-stock-adjust-invalid-cost'
+  )$$,
+  '22023',null,
+  'stock increase rejects malformed unit cost without a numeric cast failure'
+);
+select throws_ok(
+  $$select public.record_inventory_adjustment(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
     current_setting('test.stock_product_id')::uuid,'-9000',null,'invalid overdraw',current_date,'ops-stock-adjust-overdraw'
-  )$,
+   )$$,
   '23514',null,
   'inventory decrease cannot exceed stock available in the selected branch'
 );
@@ -135,7 +143,7 @@ select is(
 );
 
 select lives_ok(
-  $select public.post_journal_entry_safe(
+  $$select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
     'Safe journal test','ops-safe-journal-1',
     jsonb_build_array(
