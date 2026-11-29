@@ -46,18 +46,30 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
 
   const loadSmartData = useCallback(async () => {
     if (!orgId) return;
-    const [dRes, pRes, sRes] = await Promise.all([
+    const [dRes, pRes] = await Promise.all([
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("products").select("id,name,track_stock").eq("org_id", orgId),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
     ]);
     const debtRows = (dRes.data as { contacts?: ContactRow[] } | null)?.contacts ?? [];
     setContacts(debtRows);
     setProducts((pRes.data as ProductBrief[]) ?? []);
+
+    if (!selectedBranchId) {
+      setStock({});
+      return;
+    }
+
+    const sRes = await supabase.from("v_stock_on_hand_by_branch")
+      .select("product_id,qty_milli")
+      .eq("org_id", orgId)
+      .eq("branch_id", selectedBranchId);
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
+    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
+      sm[r.product_id] = r.qty_milli;
+    }
     setStock(sm);
-  }, [orgId]);
+  }, [orgId, selectedBranchId]);
 
   useEffect(() => { void loadSmartData(); }, [loadSmartData]);
   useEffect(() => {
