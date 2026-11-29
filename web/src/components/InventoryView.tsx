@@ -56,7 +56,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
     const pRes = await supabase.from("products").select("*").eq("org_id", orgId).order("name");
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
-    const sRes = await supabase.from("v_stock_on_hand")
+    const sRes = await supabase.from("v_stock_on_hand_by_branch")
       .select("branch_id,product_id,qty_milli")
       .eq("org_id", orgId);
     if (sRes.error) notifyRef.current("err", `تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
