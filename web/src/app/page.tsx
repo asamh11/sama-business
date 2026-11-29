@@ -603,7 +603,15 @@ export default function HomePage() {
         p_lines: transfer.lines,
       });
       setBusy(false);
-      if (error) return notify("err", `تعذر تأكيد التحويل: ${error.message}. أعد المحاولة بالبيانات نفسها لضمان عدم التكرار.`);
+      if (error) {
+        // A returned database error means the transaction was rejected; release the
+        // pending payload so the user can correct it. Network errors retain the key.
+        if (typeof error.code === "string" && error.code.length > 0) {
+          setTransferRequestKey("");
+          try { sessionStorage.removeItem(`sama.pendingCashTransfer:${activeOrgId}`); } catch { /* ignore */ }
+        }
+        return notify("err", `تعذر تأكيد التحويل: ${error.message}. أعد المحاولة بالبيانات نفسها إذا كان انقطاع الاتصال هو السبب.`);
+      }
       notify("ok", `تم تحويل ${formatMinor(amountMinor, decimalsOf(source.currency))} ${source.currency} من «${source.name}» إلى «${destination.name}». لم يُسجّل كإيراد.`);
       setTransferSourceId("");
       setTransferTargetId("");
