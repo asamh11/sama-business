@@ -17,65 +17,112 @@ set search_path = pg_catalog, public, extensions, auth, pg_temp
 as $function$
 declare
   v_id uuid;
+  v_old_id uuid;
+  v_old_hash bytea;
+  v_hash bytea;
+  v_bad integer;
 begin
-  if auth.uid() is null or not public.has_role(
-    p_org, array['owner','admin','accountant','cashier']::public.member_role[]
-  ) then
+  if not public.has_role(p_org, array['owner','admin','accountant','cashier']::public.member_role[]) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
-
-  if coalesce(btrim(p_key),'') = '' then
-    raise exception 'idempotency key required' using errcode = '22023';
+  if p_key is null or length(btrim(p_key)) = 0 or length(p_key) > 200 then
+    raise exception 'idempotency key must be 1-200 characters' using errcode = '22023';
+  end if;
+  if p_date is null then
+    raise exception 'entry date required' using errcode = '22023';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) < 2 then
-    raise exception 'a journal entry requires at least two lines' using errcode = '22023';
+    raise exception 'an entry needs at least 2 lines' using errcode = '22023';
   end if;
 
-  -- Serialize all canonical postings that touch the same accounts.
-  -- Stable UUID order avoids deadlocks when two entries share several accounts.
+  select count(*) into v_bad
+  from jsonb_to_recordset(p_lines) as l(account_id uuid, currency text, debit bigint, credit bigint)
+  where l.account_id is null or l.currency is null
+     or coalesce(l.debit, 0) < 0 or coalesce(l.credit, 0) < 0
+     or (coalesce(l.debit, 0) > 0) = (coalesce(l.credit, 0) > 0);
+  if v_bad > 0 then
+    raise exception 'every line needs account_id, currency and exactly one positive debit or credit'
+      using errcode = '22023';
+  end if;
+
+  select count(*) into v_bad from (
+    select 1
+    from jsonb_to_recordset(p_lines) as l(account_id uuid, currency text, debit bigint, credit bigint)
+    group by l.currency
+    having sum(coalesce(l.debit, 0)) <> sum(coalesce(l.credit, 0))
+  ) x;
+  if v_bad > 0 then
+    raise exception 'entry is not balanced per currency' using errcode = '22023';
+  end if;
+
+  -- Canonical order-independent request fingerprint, preserved from 0002.
+  select extensions.digest(convert_to(jsonb_build_object(
+      'branch', p_branch, 'date', p_date, 'memo', p_memo,
+      'lines', (
+        select jsonb_agg(jsonb_build_object(
+                 'a', l.account_id, 'c', l.currency,
+                 'd', coalesce(l.debit, 0), 'k', coalesce(l.credit, 0)
+               )
+               order by l.account_id, l.currency, coalesce(l.debit, 0), coalesce(l.credit, 0))
+        from jsonb_to_recordset(p_lines) as l(account_id uuid, currency text, debit bigint, credit bigint)
+      )
+    )::text, 'UTF8'), 'sha256')
+  into v_hash;
+
+  -- Serialize retries with the same idempotency key before locking accounts.
+  perform pg_advisory_xact_lock(hashtextextended(p_org::text || ':journal:' || p_key, 0));
+
+  select id, request_hash
+  into v_old_id, v_old_hash
+  from public.journal_entries
+  where org_id = p_org and idempotency_key = p_key;
+  if found then
+    if v_old_hash is distinct from v_hash then
+      raise exception 'idempotency key already used by a different request' using errcode = '23505';
+    end if;
+    return v_old_id;
+  end if;
+
+  -- Serialize concurrent postings that touch the same accounts, in one stable order.
   perform a.id
   from public.accounts a
   where a.org_id = p_org
     and a.id in (
-      select distinct (line.value->>'account_id')::uuid
-      from jsonb_array_elements(p_lines) as line(value)
+      select distinct l.account_id
+      from jsonb_to_recordset(p_lines) as l(account_id uuid, currency text, debit bigint, credit bigint)
     )
   order by a.id
   for update;
 
   insert into public.journal_entries(
-    org_id, branch_id, entry_date, memo, idempotency_key, created_by
+    org_id, branch_id, entry_date, memo, idempotency_key, request_hash, created_by
   )
-  values (p_org,p_branch,p_date,p_memo,p_key,auth.uid())
-  on conflict (org_id,idempotency_key) do nothing
+  values (p_org, p_branch, p_date, p_memo, p_key, v_hash, auth.uid())
   returning id into v_id;
 
-  if v_id is null then
-    select id into v_id
-    from public.journal_entries
-    where org_id=p_org and idempotency_key=p_key;
-    return v_id;
-  end if;
+  insert into public.journal_lines(entry_id, org_id, account_id, currency, debit, credit)
+  select v_id, p_org, l.account_id, l.currency, coalesce(l.debit, 0), coalesce(l.credit, 0)
+  from jsonb_to_recordset(p_lines) as l(account_id uuid, currency text, debit bigint, credit bigint);
 
-  insert into public.journal_lines(entry_id,org_id,account_id,currency,debit,credit)
-  select
-    v_id,p_org,l.account_id,l.currency,
-    coalesce(l.debit,0),coalesce(l.credit,0)
-  from jsonb_to_recordset(p_lines) as l(
-    account_id uuid,currency text,debit bigint,credit bigint
+  insert into public.audit_logs(org_id, actor, action, entity, entity_id, data)
+  values (
+    p_org, auth.uid(), 'post', 'journal_entry', v_id,
+    jsonb_build_object('key', p_key, 'lines', jsonb_array_length(p_lines))
   );
-
-  insert into public.audit_logs(org_id,actor,action,entity,entity_id)
-  values (p_org,auth.uid(),'post','journal_entry',v_id);
-
   return v_id;
 end;
 $function$;
 
+revoke all on function public.post_journal_entry(uuid,uuid,date,text,text,jsonb) from public, anon;
+grant execute on function public.post_journal_entry(uuid,uuid,date,text,text,jsonb) to authenticated;
+
+drop function if exists public.reverse_journal_entry(uuid, text, text);
+
 create or replace function public.reverse_journal_entry(
   p_entry uuid,
   p_key text,
-  p_memo text default null
+  p_memo text default null,
+  p_date date default null
 ) returns uuid
 language plpgsql
 security definer
@@ -84,67 +131,94 @@ as $function$
 declare
   e public.journal_entries%rowtype;
   v_id uuid;
+  v_old_id uuid;
+  v_old_hash bytea;
+  v_hash bytea;
 begin
+  -- Authorize before acquiring a row lock.
   select * into e
   from public.journal_entries
-  where id=p_entry;
-
-  if not found then
-    raise exception 'entry not found' using errcode = 'P0002';
-  end if;
-  if not public.has_role(e.org_id,array['owner','admin','accountant']::public.member_role[]) then
+  where id = p_entry;
+  if not found or not public.has_role(
+    e.org_id, array['owner','admin','accountant']::public.member_role[]
+  ) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
-  -- Acquire the entry lock only after organization authorization succeeds.
   select * into e
   from public.journal_entries
-  where id=p_entry
+  where id = p_entry
   for update;
-
   if not found then
-    raise exception 'entry not found' using errcode = 'P0002';
-  end if;
-  if coalesce(btrim(p_key),'') = '' then
-    raise exception 'idempotency key required' using errcode = '22023';
+    raise exception 'forbidden' using errcode = '42501';
   end if;
 
-  -- Reversals affect the same cash/bank accounts as the original entry.
+  if p_key is null or length(btrim(p_key)) = 0 or length(p_key) > 200 then
+    raise exception 'idempotency key must be 1-200 characters' using errcode = '22023';
+  end if;
+
+  v_hash := extensions.digest(convert_to(
+    'reverse|' || p_entry::text || '|' || coalesce(p_date::text, '') || '|' || coalesce(p_memo, ''),
+    'UTF8'
+  ), 'sha256');
+
+  perform pg_advisory_xact_lock(hashtextextended(e.org_id::text || ':journal:' || p_key, 0));
+
+  select id, request_hash
+  into v_old_id, v_old_hash
+  from public.journal_entries
+  where org_id = e.org_id and idempotency_key = p_key;
+  if found then
+    if v_old_hash is distinct from v_hash then
+      raise exception 'idempotency key already used by a different request' using errcode = '23505';
+    end if;
+    return v_old_id;
+  end if;
+
+  if exists (
+    select 1 from public.journal_entries where reverses_entry_id = p_entry
+  ) then
+    raise exception 'entry already reversed' using errcode = '23505';
+  end if;
+
+  -- A reversal touches the same accounts as its original entry.
   perform a.id
   from public.accounts a
-  where a.org_id=e.org_id
-    and a.id in (select distinct jl.account_id from public.journal_lines jl where jl.entry_id=e.id)
+  where a.org_id = e.org_id
+    and a.id in (
+      select distinct jl.account_id
+      from public.journal_lines jl
+      where jl.entry_id = e.id
+    )
   order by a.id
   for update;
 
   insert into public.journal_entries(
-    org_id,branch_id,entry_date,memo,idempotency_key,reverses_entry_id,created_by
+    org_id, branch_id, entry_date, memo, idempotency_key,
+    request_hash, reverses_entry_id, created_by
   )
   values (
-    e.org_id,e.branch_id,current_date,coalesce(p_memo,'Reversal of '||e.id),
-    p_key,e.id,auth.uid()
+    e.org_id, e.branch_id,
+    coalesce(p_date, (now() at time zone 'UTC')::date),
+    coalesce(p_memo, 'Reversal of ' || e.id),
+    p_key, v_hash, e.id, auth.uid()
   )
-  on conflict (org_id,idempotency_key) do nothing
   returning id into v_id;
 
-  if v_id is null then
-    select id into v_id
-    from public.journal_entries
-    where org_id=e.org_id and idempotency_key=p_key;
-    return v_id;
-  end if;
-
-  insert into public.journal_lines(entry_id,org_id,account_id,currency,debit,credit)
-  select v_id,org_id,account_id,currency,credit,debit
+  insert into public.journal_lines(entry_id, org_id, account_id, currency, debit, credit)
+  select v_id, org_id, account_id, currency, credit, debit
   from public.journal_lines
-  where entry_id=e.id;
+  where entry_id = e.id;
 
-  insert into public.audit_logs(org_id,actor,action,entity,entity_id)
-  values (e.org_id,auth.uid(),'reverse','journal_entry',e.id);
+  insert into public.audit_logs(org_id, actor, action, entity, entity_id, data)
+  values (e.org_id, auth.uid(), 'reverse', 'journal_entry', e.id, jsonb_build_object('reversal', v_id));
 
   return v_id;
 end;
 $function$;
+
+revoke all on function public.reverse_journal_entry(uuid,text,text,date) from public, anon;
+grant execute on function public.reverse_journal_entry(uuid,text,text,date) to authenticated;
 
 create or replace function public.transfer_cashbox_balance(
   p_org uuid,
