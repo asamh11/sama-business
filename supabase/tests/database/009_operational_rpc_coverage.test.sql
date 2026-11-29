@@ -142,8 +142,24 @@ select is(
   'rejected overdraw does not change stock movements'
 );
 
+select is(
+  (select qty_milli from public.v_stock_on_hand_by_branch
+   where org_id=current_setting('test.org_id')::uuid
+     and branch_id=current_setting('test.branch_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid),
+  '4000',
+  'branch stock view reports the exact per-branch balance'
+);
+select is(
+  (select sum(qty_milli)::text from public.v_stock_on_hand_by_branch
+   where org_id=current_setting('test.org_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid),
+  '4000',
+  'branch view preserves the total while exposing the branch dimension'
+);
+
 select lives_ok(
-  $$select public.post_journal_entry_safe(
+  $select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
     'Safe journal test','ops-safe-journal-1',
     jsonb_build_array(
