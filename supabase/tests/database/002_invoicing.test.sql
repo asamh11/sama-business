@@ -138,6 +138,7 @@ select is((select status from invoices where number = 'INV-3'), 'draft', 'branch
 
 
 -- Weighted-average costing is branch-specific and independent of mutable product.cost_minor.
+reset role;
 insert into products (id, org_id, sku, name, currency, price_minor, cost_minor, tax_bp) values
   ('f0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'P2', 'Weighted Cost Item', 'USD', 1000, 9900, 0);
 insert into stock_movements (org_id, product_id, branch_id, qty_milli, unit_cost_minor, created_by) values
@@ -151,6 +152,8 @@ insert into invoices (id, org_id, branch_id, kind, number, currency, issue_date,
 insert into invoice_lines (invoice_id, org_id, product_id, qty_milli, unit_minor, discount_bp, tax_bp) values
   ('1a000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', 5000, 1000, 0, 0),
   ('1a000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', 2000, 1000, 0, 0);
+
+select public.test_as('c0000000-0000-0000-0000-000000000001');
 
 select isnt(public.post_sales_invoice_pro(
  '1a000000-0000-0000-0000-000000000004','5000',null,null,'k-wac-null',
