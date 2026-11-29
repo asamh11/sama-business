@@ -3,6 +3,7 @@ import { Tajawal } from "next/font/google";
 import "./globals.css";
 import "./sama-visual-refresh.css";
 import "./sama-visual-refresh-v2.css";
+import "./sama-3d-icons.css";
 import { PwaRegister } from "@/components/PwaRegister";
 
 const tajawal = Tajawal({
