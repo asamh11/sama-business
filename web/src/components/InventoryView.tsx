@@ -9,7 +9,7 @@ type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = {
   id: string; sku: string; name: string; unit: string; currency: string;
-  price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean;
+  price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean; is_active?: boolean;
 };
 type Props = {
   orgId: string; role: string | null; branches: Branch[]; currencies: Currency[]; defaultCurrency: string;
@@ -175,7 +175,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         <h2 className="font-bold text-base flex items-center gap-2"><Package className="w-5 h-5" /> المنتجات والمخزون</h2>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="inventory-branch" className="text-xs font-semibold text-slate-500">فرع المخزون</label>
-          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
+          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0 || Boolean(adjustRequestKey)} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
             <option value="">{branches.length > 1 ? "اختر الفرع لعرض رصيده" : "لا يوجد فرع"}</option>
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
@@ -212,17 +212,17 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           <h3 className="font-bold text-sm">تسوية المخزون — زيادة أو نقص</h3>
           <p className="text-[11px] text-slate-400">تُسجّل كل تسوية كحركة جديدة غير قابلة للمحو، وتُرحّل قيمة التسوية إلى قيد متوازن تلقائياً. النقص يُقيّم بمتوسط تكلفة الفرع، ولا يسمح النظام برصيد سالب.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
-            <select value={adjustProductId} onChange={(e) => setAdjustProductId(e.target.value)} required className="px-3 py-2 text-sm border">
+            <select value={adjustProductId} onChange={(e) => setAdjustProductId(e.target.value)} disabled={Boolean(adjustRequestKey)} required className="px-3 py-2 text-sm border">
               <option value="">اختر الصنف</option>
               {stockProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
             </select>
-            <select value={adjustDirection} onChange={(e) => setAdjustDirection(e.target.value as "in" | "out")} className="px-3 py-2 text-sm border">
+            <select value={adjustDirection} onChange={(e) => setAdjustDirection(e.target.value as "in" | "out")} disabled={Boolean(adjustRequestKey)} className="px-3 py-2 text-sm border">
               <option value="in">زيادة المخزون</option><option value="out">نقص المخزون</option>
             </select>
-            <input required value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
-            {adjustDirection === "in" && <input required value={adjustUnitCost} onChange={(e) => setAdjustUnitCost(e.target.value)} inputMode="decimal" placeholder={`تكلفة الوحدة (${stockProducts.find((p) => p.id === adjustProductId)?.currency ?? curr})`} className="px-3 py-2 text-sm border" />}
-            <input required value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} maxLength={250} placeholder="سبب التسوية" className="px-3 py-2 text-sm border" />
-            <button disabled={busy || !selectedBranchId || stockProducts.length === 0} className="bg-amber-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">{busy ? "جارٍ الترحيل..." : "اعتماد التسوية"}</button>
+            <input required value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} disabled={Boolean(adjustRequestKey)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
+            {adjustDirection === "in" && <input required value={adjustUnitCost} onChange={(e) => setAdjustUnitCost(e.target.value)} disabled={Boolean(adjustRequestKey)} inputMode="decimal" placeholder={`تكلفة الوحدة (${stockProducts.find((p) => p.id === adjustProductId)?.currency ?? curr})`} className="px-3 py-2 text-sm border" />}
+            <input required value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} disabled={Boolean(adjustRequestKey)} maxLength={250} placeholder="سبب التسوية" className="px-3 py-2 text-sm border" />
+            <button disabled={busy || !selectedBranchId || stockProducts.length === 0} className="bg-amber-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">{busy ? "جارٍ الترحيل..." : adjustRequestKey ? "إعادة المحاولة الآمنة" : "اعتماد التسوية"}</button>
           </div>
           {adjustRequestKey && <p className="text-[11px] text-amber-300">توجد محاولة لم يُحسم تأكيدها. أعد الإرسال بالبيانات نفسها حتى يؤكد النظام نتيجتها دون تكرار.</p>}
           {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر فرعاً أولاً لتفعيل تسوية المخزون.</p>}
