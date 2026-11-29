@@ -136,5 +136,70 @@ select throws_ok($$select public.post_sales_invoice_pro(
 )$$, '23514', null, 'Branch B cannot sell stock held only by Branch A');
 select is((select status from invoices where number = 'INV-3'), 'draft', 'branch stock rejection keeps invoice draft');
 
+
+-- Weighted-average costing is branch-specific and independent of mutable product.cost_minor.
+insert into products (id, org_id, sku, name, currency, price_minor, cost_minor, tax_bp) values
+  ('f0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'P2', 'Weighted Cost Item', 'USD', 1000, 9900, 0);
+insert into stock_movements (org_id, product_id, branch_id, qty_milli, unit_cost_minor, created_by) values
+  ('a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', null, 10000, 400, 'c0000000-0000-0000-0000-000000000001'),
+  ('a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', null, 10000, 600, 'c0000000-0000-0000-0000-000000000001'),
+  ('a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000001', 10000, 900, 'c0000000-0000-0000-0000-000000000001');
+
+insert into invoices (id, org_id, branch_id, kind, number, currency, issue_date, created_by) values
+  ('1a000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', null, 'sales', 'INV-WAC-NULL', 'USD', current_date, 'c0000000-0000-0000-0000-000000000001'),
+  ('1a000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'sales', 'INV-WAC-A', 'USD', current_date, 'c0000000-0000-0000-0000-000000000001');
+insert into invoice_lines (invoice_id, org_id, product_id, qty_milli, unit_minor, discount_bp, tax_bp) values
+  ('1a000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', 5000, 1000, 0, 0),
+  ('1a000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002', 2000, 1000, 0, 0);
+
+select isnt(public.post_sales_invoice_pro(
+ '1a000000-0000-0000-0000-000000000004','5000',null,null,'k-wac-null',
+ (select id from cashboxes where name='Legacy Cash')
+), null, 'weighted average posts an unassigned-branch sale');
+select is(
+ (select coalesce(sum(jl.debit),0)::bigint
+  from public.journal_lines jl join public.accounts a on a.id=jl.account_id and a.org_id=jl.org_id
+  where jl.entry_id=(select journal_entry_id from public.invoices where number='INV-WAC-NULL') and a.code='5000'),
+ 2500::bigint,
+ 'unassigned branch COGS uses weighted average of 4.00 and 6.00, not the current product cost of 99.00');
+select is(
+ (select sm.unit_cost_minor from public.stock_movements sm
+  where sm.invoice_id='1a000000-0000-0000-0000-000000000004'
+    and sm.product_id='f0000000-0000-0000-0000-000000000002'),
+ 500::bigint,
+ 'sale movement stores the exact weighted-average cost used by the ledger');
+
+select isnt(public.post_sales_invoice_pro(
+ '1a000000-0000-0000-0000-000000000005','2000',null,null,'k-wac-branch-a',
+ (select id from cashboxes where name='Legacy Cash')
+), null, 'branch-specific weighted-average sale posts');
+select is(
+ (select coalesce(sum(jl.debit),0)::bigint
+  from public.journal_lines jl join public.accounts a on a.id=jl.account_id and a.org_id=jl.org_id
+  where jl.entry_id=(select journal_entry_id from public.invoices where number='INV-WAC-A') and a.code='5000'),
+ 1800::bigint,
+ 'Branch A uses its own 9.00 cost, not the unassigned branch average');
+
+select is(
+ (select item.value->>'inventory_value'
+  from jsonb_array_elements(public.get_executive_dashboard('a0000000-0000-0000-0000-000000000001',30)->'store_financials') as item(value)
+  where item.value->>'currency'='USD'),
+ '21900',
+ 'dashboard inventory value is derived from immutable movement costs');
+
+-- A surplus in one branch must not hide negative inventory in another branch.
+reset role;
+insert into products (id, org_id, sku, name, currency, price_minor, cost_minor, tax_bp) values
+  ('f0000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'P3', 'Branch Balance Audit Item', 'USD', 1000, 100, 0);
+insert into stock_movements (org_id, product_id, branch_id, qty_milli, unit_cost_minor, created_by) values
+  ('a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000001', -1000, 100, 'c0000000-0000-0000-0000-000000000001'),
+  ('a0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000002', 10000, 100, 'c0000000-0000-0000-0000-000000000001');
+select public.test_as('c0000000-0000-0000-0000-000000000001');
+select ok(
+  (select (check_row->>'passed')::boolean = false
+   from jsonb_array_elements(public.run_background_system_audit('a0000000-0000-0000-0000-000000000001')->'checks') as checks(check_row)
+   where check_row->>'key'='stock_nonnegative'),
+  'system audit detects negative stock in one branch even when another branch has a surplus');
+
 select * from finish();
 rollback;
