@@ -54,6 +54,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
 
   const decOf = (c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2;
   const canEdit = role ? ["owner", "admin", "accountant"].includes(role) : false;
+  const inventoryOperationPending = Boolean(adjustRequestKey || transferRequestKey);
 
   const load = useCallback(async () => {
     if (!orgId) return;
@@ -325,7 +326,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         <h2 className="font-bold text-base flex items-center gap-2"><Package className="w-5 h-5" /> المنتجات والمخزون</h2>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="inventory-branch" className="text-xs font-semibold text-slate-500">فرع المخزون</label>
-          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0 || Boolean(adjustRequestKey) || Boolean(transferRequestKey)} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
+          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0 || inventoryOperationPending} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
             <option value="">{branches.length > 1 ? "اختر الفرع لعرض رصيده" : "لا يوجد فرع"}</option>
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
@@ -362,17 +363,17 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           <h3 className="font-bold text-sm">تسوية المخزون — زيادة أو نقص</h3>
           <p className="text-[11px] text-slate-400">تُسجّل كل تسوية كحركة جديدة غير قابلة للمحو، وتُرحّل قيمة التسوية إلى قيد متوازن تلقائياً. النقص يُقيّم بمتوسط تكلفة الفرع، ولا يسمح النظام برصيد سالب.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
-            <select value={adjustProductId} onChange={(e) => setAdjustProductId(e.target.value)} disabled={Boolean(adjustRequestKey)} required className="px-3 py-2 text-sm border">
+            <select value={adjustProductId} onChange={(e) => setAdjustProductId(e.target.value)} disabled={inventoryOperationPending} required className="px-3 py-2 text-sm border">
               <option value="">اختر الصنف</option>
               {stockProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
             </select>
-            <select value={adjustDirection} onChange={(e) => setAdjustDirection(e.target.value as "in" | "out")} disabled={Boolean(adjustRequestKey)} className="px-3 py-2 text-sm border">
+            <select value={adjustDirection} onChange={(e) => setAdjustDirection(e.target.value as "in" | "out")} disabled={inventoryOperationPending} className="px-3 py-2 text-sm border">
               <option value="in">زيادة المخزون</option><option value="out">نقص المخزون</option>
             </select>
-            <input required value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} disabled={Boolean(adjustRequestKey)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
-            {adjustDirection === "in" && <input required value={adjustUnitCost} onChange={(e) => setAdjustUnitCost(e.target.value)} disabled={Boolean(adjustRequestKey)} inputMode="decimal" placeholder={`تكلفة الوحدة (${stockProducts.find((p) => p.id === adjustProductId)?.currency ?? curr})`} className="px-3 py-2 text-sm border" />}
-            <input required value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} disabled={Boolean(adjustRequestKey)} maxLength={250} placeholder="سبب التسوية" className="px-3 py-2 text-sm border" />
-            <button disabled={busy || !selectedBranchId || stockProducts.length === 0} className="bg-amber-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">{busy ? "جارٍ الترحيل..." : adjustRequestKey ? "إعادة المحاولة الآمنة" : "اعتماد التسوية"}</button>
+            <input required value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} disabled={inventoryOperationPending} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
+            {adjustDirection === "in" && <input required value={adjustUnitCost} onChange={(e) => setAdjustUnitCost(e.target.value)} disabled={inventoryOperationPending} inputMode="decimal" placeholder={`تكلفة الوحدة (${stockProducts.find((p) => p.id === adjustProductId)?.currency ?? curr})`} className="px-3 py-2 text-sm border" />}
+            <input required value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} disabled={inventoryOperationPending} maxLength={250} placeholder="سبب التسوية" className="px-3 py-2 text-sm border" />
+            <button disabled={busy || !selectedBranchId || stockProducts.length === 0 || (inventoryOperationPending && !adjustRequestKey)} className="bg-amber-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">{busy ? "جارٍ الترحيل..." : adjustRequestKey ? "إعادة المحاولة الآمنة" : "اعتماد التسوية"}</button>
           </div>
           {adjustRequestKey && <p className="text-[11px] text-amber-300">توجد محاولة لم يُحسم تأكيدها. أعد الإرسال بالبيانات نفسها حتى يؤكد النظام نتيجتها دون تكرار.</p>}
           {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر فرعاً أولاً لتفعيل تسوية المخزون.</p>}
@@ -385,17 +386,17 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
             <p className="text-[11px] text-slate-400 mt-1">الفرع المحدد أعلاه هو المصدر. يستقبل الفرع الآخر الكمية بالتكلفة المتوسطة نفسها؛ لا يتم تسجيل إيراد أو مصروف أو تغيير إجمالي قيمة المخزون.</p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
-            <select required value={transferProductId} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferProductId(e.target.value)} className="px-3 py-2 text-sm border">
+            <select required value={transferProductId} disabled={inventoryOperationPending} onChange={(e) => setTransferProductId(e.target.value)} className="px-3 py-2 text-sm border">
               <option value="">اختر الصنف</option>
               {stockProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
             </select>
-            <select required value={transferTargetBranchId} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferTargetBranchId(e.target.value)} className="px-3 py-2 text-sm border">
+            <select required value={transferTargetBranchId} disabled={inventoryOperationPending} onChange={(e) => setTransferTargetBranchId(e.target.value)} className="px-3 py-2 text-sm border">
               <option value="">إلى الفرع المستلم</option>
               {branches.filter((branch) => branch.id !== selectedBranchId).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
-            <input required value={transferQty} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferQty(e.target.value)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
-            <input required value={transferReason} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferReason(e.target.value)} maxLength={250} placeholder="سبب التحويل" className="px-3 py-2 text-sm border" />
-            <button disabled={busy || !selectedBranchId || !transferProductId || !transferTargetBranchId} className="bg-blue-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">
+            <input required value={transferQty} disabled={inventoryOperationPending} onChange={(e) => setTransferQty(e.target.value)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
+            <input required value={transferReason} disabled={inventoryOperationPending} onChange={(e) => setTransferReason(e.target.value)} maxLength={250} placeholder="سبب التحويل" className="px-3 py-2 text-sm border" />
+            <button disabled={busy || !selectedBranchId || !transferProductId || !transferTargetBranchId || (inventoryOperationPending && !transferRequestKey)} className="bg-blue-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">
               {busy ? "جارٍ نقل المخزون..." : transferRequestKey ? "إعادة المحاولة الآمنة" : "اعتماد التحويل"}
             </button>
           </div>
