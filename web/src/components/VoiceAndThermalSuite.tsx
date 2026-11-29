@@ -59,6 +59,8 @@ function playBeep() {
 }
 
 export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify, onReload }: Props) {
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   const [voiceMode, setVoiceMode] = useState(false);
   const [listening, setListening] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
