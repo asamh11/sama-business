@@ -159,6 +159,115 @@ select is(
 );
 
 select lives_ok(
+  $$insert into public.branches(org_id,name)
+    values(current_setting('test.org_id')::uuid,'Inventory Transfer Target Branch')$$,
+  'a second branch can be created for inventory transfer testing'
+);
+select set_config('test.target_branch_id',(
+  select id::text from public.branches
+  where org_id=current_setting('test.org_id')::uuid
+    and name='Inventory Transfer Target Branch'
+),true);
+select set_config('test.entries_before_transfer',(
+  select count(*)::text from public.journal_entries
+  where org_id=current_setting('test.org_id')::uuid
+),true);
+
+select is(
+  public.transfer_inventory_between_branches(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_setting('test.target_branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,
+    '1000',current_date,'transfer to second branch','ops-inventory-transfer-1'
+  )->>'source_qty_after_milli',
+  '3000',
+  'inventory transfer issues one unit from source branch'
+);
+select is(
+  (select destination_qty_after_milli::text from public.inventory_transfers
+   where org_id=current_setting('test.org_id')::uuid
+     and idempotency_key='ops-inventory-transfer-1'),
+  '1000',
+  'inventory transfer receives one unit in destination branch'
+);
+select is(
+  (select unit_cost_minor::text from public.inventory_transfers
+   where org_id=current_setting('test.org_id')::uuid
+     and idempotency_key='ops-inventory-transfer-1'),
+  '220',
+  'branch transfer preserves source moving-average unit cost'
+);
+select is(
+  public.transfer_inventory_between_branches(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_setting('test.target_branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,
+    '1000',current_date,'transfer to second branch','ops-inventory-transfer-1'
+  )->>'replayed',
+  'true',
+  'retrying an inventory transfer does not duplicate stock movements'
+);
+select is(
+  (select count(*)::text from public.stock_movements
+   where transfer_id=(select id from public.inventory_transfers
+     where org_id=current_setting('test.org_id')::uuid
+       and idempotency_key='ops-inventory-transfer-1')),
+  '2',
+  'each transfer has exactly one linked issue and one linked receipt movement'
+);
+select is(
+  (select qty_milli from public.v_stock_on_hand_by_branch
+   where org_id=current_setting('test.org_id')::uuid
+     and branch_id=current_setting('test.branch_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid),
+  '3000',
+  'source branch balance is reduced by the transferred amount'
+);
+select is(
+  (select qty_milli from public.v_stock_on_hand_by_branch
+   where org_id=current_setting('test.org_id')::uuid
+     and branch_id=current_setting('test.target_branch_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid),
+  '1000',
+  'destination branch balance is increased by the transferred amount'
+);
+select is(
+  (select sum(sm.qty_milli::numeric * sm.unit_cost_minor)::text
+   from public.stock_movements sm
+   where sm.org_id=current_setting('test.org_id')::uuid
+     and sm.product_id=current_setting('test.stock_product_id')::uuid
+     and sm.branch_id in (current_setting('test.branch_id')::uuid,current_setting('test.target_branch_id')::uuid)),
+  '880000',
+  'internal branch transfer preserves total inventory carrying value'
+);
+select is(
+  (select count(*)::text from public.journal_entries
+   where org_id=current_setting('test.org_id')::uuid),
+  current_setting('test.entries_before_transfer'),
+  'internal inventory transfer creates no revenue, expense, or journal entry'
+);
+select throws_ok(
+  $$select public.transfer_inventory_between_branches(
+    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+    current_setting('test.target_branch_id')::uuid,current_setting('test.stock_product_id')::uuid,
+    '2000',current_date,'changed payload','ops-inventory-transfer-1'
+  )$$,
+  '23505',null,
+  'reusing a transfer key with different values is rejected'
+);
+select throws_ok(
+  $$select public.transfer_inventory_between_branches(
+    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+    current_setting('test.target_branch_id')::uuid,current_setting('test.stock_product_id')::uuid,
+    '4000',current_date,'source overdraw','ops-inventory-transfer-overdraw'
+  )$$,
+  '23514',null,
+  'inventory transfer cannot issue more stock than the source branch holds'
+);
+
+select lives_ok(
   $$select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
     'Safe journal test','ops-safe-journal-1',
