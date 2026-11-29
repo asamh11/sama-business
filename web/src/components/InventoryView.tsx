@@ -83,6 +83,17 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   }, [branches]);
 
   useEffect(() => {
+    setAdjustRequestKey("");
+    setTransferRequestKey("");
+    setAdjustProductId("");
+    setAdjustDirection("in");
+    setAdjustQty("");
+    setAdjustUnitCost("");
+    setAdjustReason("");
+    setTransferTargetBranchId("");
+    setTransferProductId("");
+    setTransferQty("");
+    setTransferReason("");
     const adjustStorageKey = `sama.pendingInventoryAdjustment:${orgId}`;
     const transferStorageKey = `sama.pendingInventoryTransfer:${orgId}`;
     let restored = false;
