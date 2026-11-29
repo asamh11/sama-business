@@ -42,6 +42,7 @@ import { DebtsProPanel } from "@/components/DebtsProPanel";
 import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
 type Org = { id: string; name: string; base_currency: string; default_currency?: string; created_at: string };
@@ -250,10 +251,6 @@ export default function HomePage() {
     setEntries(eRes.data ?? []);
     setLines(lineRows ?? []);
     setAudits(auRes.data ?? []);
-    if (bRes.data?.[0]) {
-      setJeBranch((p) => p || bRes.data![0].id);
-      setCbBranch((p) => p || bRes.data![0].id);
-    }
     if (aRes.data?.[0]) {
       setCbAccount((p) => p || aRes.data![0].id);
     }
@@ -330,6 +327,11 @@ export default function HomePage() {
   useEffect(() => {
     if (activeOrgId) loadOrgData(activeOrgId);
   }, [activeOrgId, loadOrgData]);
+
+  useEffect(() => {
+    setJeBranch((current) => resolveBranchSelection(current, branches));
+    setCbBranch((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
 
   function authErrorMessage(error: { message: string; code?: string }) {
     const code = error.code ?? "";
