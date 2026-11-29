@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { invokeAiOcr } from "@/lib/aiBrain";
 import { computeInvoice, parsePercentToBp } from "@/lib/invoice";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
 type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -43,7 +44,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const [printInv, setPrintInv] = useState<Invoice | null>(null);
   const [showCfg, setShowCfg] = useState(false);
   const [cfg, setCfg] = useState<Cfg>({ receivable_account_id: "", sales_account_id: "", tax_account_id: "", inventory_account_id: "", cogs_account_id: "", payable_account_id: "", input_tax_account_id: "" });
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const [branchId, setBranchId] = useState("");
   const [curr, setCurr] = useState(defaultCurrency || currencies[0]?.code || "USD");
   const [cashboxId, setCashboxId] = useState("");
   const [num, setNum] = useState("");
@@ -120,7 +121,9 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   }, [orgId, kind, currencies]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (!branchId && branches[0]) setBranchId(branches[0].id); }, [branches, branchId]);
+  useEffect(() => {
+    setBranchId((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
   useEffect(() => { setNum(`${kind === "sales" ? "INV" : "PUR"}-${Date.now().toString().slice(-6)}`); }, [kind]);
 
   const addProductByBarcode = useCallback((raw: string) => {
@@ -278,6 +281,9 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   } catch { totalPreview = null; }
 
   async function saveInvoice(andPost: boolean) {
+    if (!branchId || !branches.some((branch) => branch.id === branchId)) {
+      return notifyRef.current("err", "اختر فرع الفاتورة قبل الحفظ أو الترحيل.");
+    }
     try {
       const d = decOf(curr);
       const activeLines = lines.filter((l) => l.productId || l.itemQuery.trim());
@@ -358,6 +364,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setBusy(true);
     const draftPaid = BigInt(String(inv.paid_minor ?? "0"));
     const postingBranch = inv.branch_id ?? branchId;
+    if (!postingBranch || !branches.some((branch) => branch.id === postingBranch)) {
+      setBusy(false);
+      return notifyRef.current("err", "حدد فرعاً صالحاً للفاتورة قبل ترحيلها.");
+    }
     const selectedBox = draftPaid > ZERO ? (cashboxes.find((x) => x.currency === inv.currency && x.branch_id === postingBranch) ?? cashboxes.find((x) => x.currency === inv.currency && x.branch_id === null)) : null;
     if (draftPaid > ZERO && !selectedBox) { setBusy(false); return notifyRef.current("err", "لا يوجد صندوق مطابق لعملة الفاتورة والفرع"); }
     const { error } = inv.kind === "sales"
@@ -477,7 +487,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
                 {Array.from(new Set([...topCustomers, ...contacts.filter((c) => c.currency === curr && (kind === "sales" ? c.kind === "customer" || c.kind === "both" : c.kind === "supplier" || c.kind === "both")).map((c) => c.name)])).map((n) => <option key={n} value={n} />)}
               </datalist>
             </div>
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            <select aria-label="فرع الفاتورة" value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={branches.length === 0} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">
+              <option value="">{branches.length > 1 ? "اختر فرع الفاتورة" : "لا يوجد فرع"}</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
             <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
             <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]" />
             <select value={payMode} onChange={(e) => setPayMode(e.target.value as PayMode)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] text-sm border border-[#E4EAF2]">
