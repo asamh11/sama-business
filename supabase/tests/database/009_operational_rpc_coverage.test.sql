@@ -80,7 +80,7 @@ select throws_ok(
   'reusing an adjustment key with different values is rejected'
 );
 select is(
-  (select sum(qty_milli)::text from public.stock_movements
+  (select sum(qty_milli::numeric)::text from public.stock_movements
    where org_id=current_setting('test.org_id')::uuid
      and product_id=current_setting('test.stock_product_id')::uuid
      and branch_id=current_setting('test.branch_id')::uuid),
@@ -134,7 +134,7 @@ select throws_ok(
   'inventory decrease cannot exceed stock available in the selected branch'
 );
 select is(
-  (select sum(qty_milli)::text from public.stock_movements
+  (select sum(qty_milli::numeric)::text from public.stock_movements
    where org_id=current_setting('test.org_id')::uuid
      and product_id=current_setting('test.stock_product_id')::uuid
      and branch_id=current_setting('test.branch_id')::uuid),
@@ -151,7 +151,7 @@ select is(
   'branch stock view reports the exact per-branch balance'
 );
 select is(
-  (select sum(qty_milli)::text from public.v_stock_on_hand_by_branch
+  (select sum(qty_milli::numeric)::text from public.v_stock_on_hand_by_branch
    where org_id=current_setting('test.org_id')::uuid
      and product_id=current_setting('test.stock_product_id')::uuid),
   '4000',
