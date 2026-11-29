@@ -582,7 +582,7 @@ export default function HomePage() {
     }
     try {
       const amountMinor = parseMinor(transferAmount, decimalsOf(source.currency));
-      const transfer = buildCashboxTransfer(source, destination, amountMinor);
+      buildCashboxTransfer(source, destination, amountMinor);
       const key = transferRequestKey || crypto.randomUUID();
       setTransferRequestKey(key);
       try {
@@ -594,13 +594,14 @@ export default function HomePage() {
         // The idempotency key remains in component state even when storage is unavailable.
       }
       setBusy(true);
-      const { error } = await supabase.rpc("post_journal_entry_safe", {
+      const { data, error } = await supabase.rpc("transfer_cashbox_balance", {
         p_org: activeOrgId,
-        p_branch: transfer.branchId,
+        p_source_cashbox: source.id,
+        p_destination_cashbox: destination.id,
+        p_amount_minor: amountMinor.toString(),
         p_date: transferDate,
-        p_memo: `تحويل داخلي بين الصناديق: ${source.name} ← ${destination.name}${transferMemo.trim() ? ` — ${transferMemo.trim()}` : ""}`,
+        p_memo: transferMemo.trim() || null,
         p_key: key,
-        p_lines: transfer.lines,
       });
       setBusy(false);
       if (error) {
@@ -612,7 +613,10 @@ export default function HomePage() {
         }
         return notify("err", `تعذر تأكيد التحويل: ${error.message}. أعد المحاولة بالبيانات نفسها إذا كان انقطاع الاتصال هو السبب.`);
       }
-      notify("ok", `تم تحويل ${formatMinor(amountMinor, decimalsOf(source.currency))} ${source.currency} من «${source.name}» إلى «${destination.name}». لم يُسجّل كإيراد.`);
+      if (typeof data !== "string" || !data) {
+        return notify("err", "لم يصل رقم القيد من الخادم؛ احتفظ بمفتاح العملية وأعد المحاولة بالبيانات نفسها.");
+      }
+      notify("ok", `تم تحويل ${formatMinor(amountMinor, decimalsOf(source.currency))} ${source.currency} من «${source.name}» إلى «${destination.name}». القيد ${data.slice(0, 8)}، ولم يُسجّل كإيراد أو ربح.`);
       setTransferSourceId("");
       setTransferTargetId("");
       setTransferAmount("");
