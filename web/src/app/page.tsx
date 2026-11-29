@@ -1316,7 +1316,7 @@ export default function HomePage() {
                       <option value="">إلى الصندوق المستلم</option>
                       {cashboxes.filter((cashbox) => {
                         const source = cashboxes.find((item) => item.id === transferSourceId);
-                        return source && cashbox.id !== source.id && cashbox.branch_id === source.branch_id && cashbox.currency === source.currency;
+                        return source && source.branch_id !== null && cashbox.branch_id !== null && cashbox.id !== source.id && cashbox.branch_id === source.branch_id && cashbox.currency === source.currency;
                       }).map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name}</option>)}
                     </select>
                     <input required value={transferAmount} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferAmount(e.target.value)} inputMode="decimal" placeholder="مبلغ التحويل" className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
