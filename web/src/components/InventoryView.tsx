@@ -46,6 +46,11 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const [adjustUnitCost, setAdjustUnitCost] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjustRequestKey, setAdjustRequestKey] = useState("");
+  const [transferTargetBranchId, setTransferTargetBranchId] = useState("");
+  const [transferProductId, setTransferProductId] = useState("");
+  const [transferQty, setTransferQty] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const [transferRequestKey, setTransferRequestKey] = useState("");
 
   const decOf = (c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2;
   const canEdit = role ? ["owner", "admin", "accountant"].includes(role) : false;
@@ -75,6 +80,64 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   useEffect(() => {
     setSelectedBranchId((current) => resolveBranchSelection(current, branches));
   }, [branches]);
+
+  useEffect(() => {
+    const adjustStorageKey = `sama.pendingInventoryAdjustment:${orgId}`;
+    const transferStorageKey = `sama.pendingInventoryTransfer:${orgId}`;
+    let restored = false;
+    try {
+      const rawAdjust = sessionStorage.getItem(adjustStorageKey);
+      if (rawAdjust) {
+        const pending = JSON.parse(rawAdjust) as {
+          key?: unknown; branchId?: unknown; productId?: unknown; direction?: unknown;
+          quantity?: unknown; unitCost?: unknown; reason?: unknown;
+        };
+        if (
+          typeof pending.key === "string" && typeof pending.branchId === "string" &&
+          typeof pending.productId === "string" && (pending.direction === "in" || pending.direction === "out") &&
+          typeof pending.quantity === "string" && typeof pending.unitCost === "string" &&
+          typeof pending.reason === "string"
+        ) {
+          setAdjustRequestKey(pending.key);
+          setSelectedBranchId(pending.branchId);
+          setAdjustProductId(pending.productId);
+          setAdjustDirection(pending.direction);
+          setAdjustQty(pending.quantity);
+          setAdjustUnitCost(pending.unitCost);
+          setAdjustReason(pending.reason);
+          restored = true;
+        } else sessionStorage.removeItem(adjustStorageKey);
+      }
+
+      const rawTransfer = sessionStorage.getItem(transferStorageKey);
+      if (rawTransfer) {
+        const pending = JSON.parse(rawTransfer) as {
+          key?: unknown; sourceBranchId?: unknown; targetBranchId?: unknown;
+          productId?: unknown; quantity?: unknown; reason?: unknown;
+        };
+        if (
+          typeof pending.key === "string" && typeof pending.sourceBranchId === "string" &&
+          typeof pending.targetBranchId === "string" && typeof pending.productId === "string" &&
+          typeof pending.quantity === "string" && typeof pending.reason === "string"
+        ) {
+          setTransferRequestKey(pending.key);
+          setSelectedBranchId(pending.sourceBranchId);
+          setTransferTargetBranchId(pending.targetBranchId);
+          setTransferProductId(pending.productId);
+          setTransferQty(pending.quantity);
+          setTransferReason(pending.reason);
+          restored = true;
+        } else sessionStorage.removeItem(transferStorageKey);
+      }
+    } catch {
+      // Session storage is optional; the live component state remains authoritative.
+    }
+
+    if (!restored) {
+      setAdjustRequestKey("");
+      setTransferRequestKey("");
+    }
+  }, [orgId]);
   useEffect(() => { if (defaultCurrency && currencies.some((c) => c.code === defaultCurrency)) setCurr(defaultCurrency); else if (currencies[0] && !currencies.some((c) => c.code === curr)) setCurr(currencies[0].code); }, [defaultCurrency, currencies, curr]);
 
   function resetProductForm() {
@@ -145,6 +208,15 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
       const delta = adjustDirection === "in" ? quantity : -quantity;
       const key = adjustRequestKey || crypto.randomUUID();
       setAdjustRequestKey(key);
+      try {
+        sessionStorage.setItem(`sama.pendingInventoryAdjustment:${orgId}`, JSON.stringify({
+          key, branchId: selectedBranchId, productId: product.id,
+          direction: adjustDirection, quantity: adjustQty, unitCost: adjustUnitCost,
+          reason: adjustReason,
+        }));
+      } catch {
+        // Keep the idempotency key in component state when storage is unavailable.
+      }
       setBusy(true);
       const { data, error } = await supabase.rpc("record_inventory_adjustment", {
         p_org: orgId,
@@ -157,11 +229,18 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         p_key: key,
       });
       setBusy(false);
-      if (error) return notifyRef.current("err", `تعذرت تسوية المخزون: ${error.message}. أعد المحاولة بالبيانات نفسها لضمان عدم التكرار.`);
+      if (error) {
+        if (typeof error.code === "string" && error.code.length > 0) {
+          setAdjustRequestKey("");
+          try { sessionStorage.removeItem(`sama.pendingInventoryAdjustment:${orgId}`); } catch { /* ignore */ }
+        }
+        return notifyRef.current("err", `تعذرت تسوية المخزون: ${error.message}. أعد المحاولة بالبيانات نفسها إذا كان انقطاع الاتصال هو السبب.`);
+      }
       const result = data as { qty_after_milli?: string; value_minor?: string; replayed?: boolean } | null;
       if (!result?.qty_after_milli) return notifyRef.current("err", "لم يصل تأكيد واضح من قاعدة البيانات؛ احتفظ بمفتاح العملية وأعد المحاولة دون تغيير البيانات.");
       notifyRef.current("ok", `تمت التسوية. الرصيد الجديد: ${fmtQty(result.qty_after_milli)} ${product.unit}${result.replayed ? " (إعادة آمنة)" : ""}`);
       setAdjustQty(""); setAdjustUnitCost(""); setAdjustReason(""); setAdjustRequestKey("");
+      try { sessionStorage.removeItem(`sama.pendingInventoryAdjustment:${orgId}`); } catch { /* ignore */ }
       void load();
     } catch (ex) {
       setBusy(false);
@@ -175,7 +254,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         <h2 className="font-bold text-base flex items-center gap-2"><Package className="w-5 h-5" /> المنتجات والمخزون</h2>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="inventory-branch" className="text-xs font-semibold text-slate-500">فرع المخزون</label>
-          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0 || Boolean(adjustRequestKey)} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
+          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0 || Boolean(adjustRequestKey) || Boolean(transferRequestKey)} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
             <option value="">{branches.length > 1 ? "اختر الفرع لعرض رصيده" : "لا يوجد فرع"}</option>
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
