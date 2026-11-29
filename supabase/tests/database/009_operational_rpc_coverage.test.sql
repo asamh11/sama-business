@@ -46,8 +46,96 @@ select is(
   '2000',
   'barcode retry with the same idempotency key does not duplicate stock'
 );
+select set_config('test.stock_product_id',(
+  select id::text from public.products
+  where org_id=current_setting('test.org_id')::uuid and sku='BC-TEST-1'
+),true);
+
+select is(
+  public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,
+    '3000','300','opening surplus adjustment',current_date,'ops-stock-adjust-in'
+  )->>'qty_after_milli',
+  '5000',
+  'stock increase appends 3 units to the selected branch'
+);
+select is(
+  public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,
+    '3000','300','opening surplus adjustment',current_date,'ops-stock-adjust-in'
+  )->>'replayed',
+  'true',
+  'retrying the same adjustment key returns the original result without duplicate stock'
+);
+select throws_ok(
+  $select public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,'4000','300','changed request',current_date,'ops-stock-adjust-in'
+  )$,
+  '23505',null,
+  'reusing an adjustment key with different values is rejected'
+);
+select is(
+  (select sum(qty_milli)::text from public.stock_movements
+   where org_id=current_setting('test.org_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid
+     and branch_id=current_setting('test.branch_id')::uuid),
+  '5000',
+  'idempotent retry leaves the stock movement total unchanged'
+);
+
+select is(
+  public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,
+    '-1000',null,'damaged item write-off',current_date,'ops-stock-adjust-out'
+  )->>'qty_after_milli',
+  '4000',
+  'stock decrease uses moving weighted average and leaves 4 units'
+);
+select is(
+  (select unit_cost_minor::text from public.stock_movements
+   where org_id=current_setting('test.org_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid
+     and branch_id=current_setting('test.branch_id')::uuid
+   order by id desc limit 1),
+  '220',
+  'stock decrease records the branch moving weighted-average cost'
+);
+select is(
+  (select sum(jl.debit)::text from public.journal_lines jl
+   join public.journal_entries je on je.id=jl.entry_id
+   join public.accounts a on a.id=jl.account_id and a.org_id=jl.org_id
+   where je.org_id=current_setting('test.org_id')::uuid
+     and je.memo='Inventory adjustment: damaged item write-off'
+     and a.code='5000'),
+  '220',
+  'stock write-off posts matching COGS debit'
+);
+select throws_ok(
+  $select public.record_inventory_adjustment(
+    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+    current_setting('test.stock_product_id')::uuid,'-9000',null,'invalid overdraw',current_date,'ops-stock-adjust-overdraw'
+  )$,
+  '23514',null,
+  'inventory decrease cannot exceed stock available in the selected branch'
+);
+select is(
+  (select sum(qty_milli)::text from public.stock_movements
+   where org_id=current_setting('test.org_id')::uuid
+     and product_id=current_setting('test.stock_product_id')::uuid
+     and branch_id=current_setting('test.branch_id')::uuid),
+  '4000',
+  'rejected overdraw does not change stock movements'
+);
+
 select lives_ok(
-  $$select public.post_journal_entry_safe(
+  $select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
     'Safe journal test','ops-safe-journal-1',
     jsonb_build_array(
