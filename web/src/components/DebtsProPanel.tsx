@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Clock, CreditCard, FileText, MessageCircle, Plus, RefreshCw, Users, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
 type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
@@ -41,6 +42,7 @@ const todayISO = () => {
 
 export function DebtsProPanel({ orgId, role, branches, currencies, notify, askConfirm, onReload }: Props) {
   const [busy, setBusy] = useState(false);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
   const [summary, setSummary] = useState<AgingSum[]>([]);
   const [contacts, setContacts] = useState<DebtContact[]>([]);
   const [cashboxes, setCashboxes] = useState<Cashbox[]>([]);
@@ -99,9 +101,13 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   useEffect(() => {
     if (currencies.length && !currencies.some((x) => x.code === curr)) setCurr(currencies[0].code);
   }, [currencies, curr]);
+  useEffect(() => {
+    setSelectedBranchId((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
 
   async function addContact(e: FormEvent) {
     e.preventDefault();
+    if (!selectedBranchId) return notify("err", "اختر الفرع الذي سيُسجّل عليه رصيد البداية أو الطرف.");
     try {
       const d = decOf(curr);
       const openingMinor = parseMinor(bal || "0", d);
@@ -123,7 +129,7 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
         p_opening_balance_minor: openingMinor.toString(),
         p_opening_side: side,
         p_opening_due_date: due || null,
-        p_branch: branches[0]?.id ?? null,
+        p_branch: selectedBranchId,
         p_key: crypto.randomUUID(),
       });
       setBusy(false);
@@ -139,9 +145,10 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   }
 
   function collect(contact: DebtContact) {
-    const branchId = branches[0]?.id;
-    if (!branchId) return notify("err", "أنشئ فرعاً أولاً لتسجيل سند القبض أو الدفع");
-    const cashbox = cashboxes.find((x) => x.currency === contact.currency && (x.branch_id === branchId || x.branch_id === null));
+    const branchId = selectedBranchId;
+    if (!branchId) return notify("err", "اختر الفرع أولاً لتسجيل سند القبض أو الدفع.");
+    const cashbox = cashboxes.find((x) => x.currency === contact.currency && x.branch_id === branchId)
+      ?? cashboxes.find((x) => x.currency === contact.currency && x.branch_id === null);
     if (!cashbox) return notify("err", `لا يوجد صندوق بعملة ${contact.currency} للفرع المحدد`);
 
     try {
@@ -198,6 +205,13 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="debts-operation-branch" className="text-xs font-semibold text-slate-500">فرع العمليات</label>
+          <select id="debts-operation-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-36 px-3 py-2 text-xs border rounded-xl">
+            <option value="">{branches.length > 1 ? "اختر الفرع" : "لا يوجد فرع"}</option>
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </div>
         <h2 className="font-bold text-base flex items-center gap-2"><Users className="w-5 h-5" /> العملاء والموردون والذمم</h2>
         <div className="flex gap-2">
           <button type="button" onClick={() => setFilterOnlyDebt((v) => !v)} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${filterOnlyDebt ? "bg-blue-600 text-white" : "bg-slate-800"}`}>
