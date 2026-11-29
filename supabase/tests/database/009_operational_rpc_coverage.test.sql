@@ -267,6 +267,118 @@ select throws_ok(
   'inventory transfer cannot issue more stock than the source branch holds'
 );
 
+-- Cashbox transfer must be server-validated against the current source asset balance.
+insert into public.accounts(id,org_id,code,name,type) values
+  ('dc000000-0000-0000-0000-000000000001',current_setting('test.org_id')::uuid,'990001','Transfer Source Asset','asset'),
+  ('dc000000-0000-0000-0000-000000000002',current_setting('test.org_id')::uuid,'990002','Transfer Destination Asset','asset'),
+  ('dc000000-0000-0000-0000-000000000003',current_setting('test.org_id')::uuid,'990003','Transfer Opening Offset','equity');
+
+insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
+  (current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'Transfer Source Box','USD','dc000000-0000-0000-0000-000000000001'),
+  (current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'Transfer Destination Box','USD','dc000000-0000-0000-0000-000000000002');
+
+select set_config('test.cash_source_box',(
+  select id::text from public.cashboxes
+  where org_id=current_setting('test.org_id')::uuid and name='Transfer Source Box'
+),true);
+select set_config('test.cash_destination_box',(
+  select id::text from public.cashboxes
+  where org_id=current_setting('test.org_id')::uuid and name='Transfer Destination Box'
+),true);
+
+select public.post_journal_entry(
+  current_setting('test.org_id')::uuid,
+  current_setting('test.branch_id')::uuid,
+  current_date,
+  'Opening balance for cashbox transfer test',
+  'ops-cashbox-opening-1',
+  jsonb_build_array(
+    jsonb_build_object('account_id','dc000000-0000-0000-0000-000000000001','currency','USD','debit','5000','credit','0'),
+    jsonb_build_object('account_id','dc000000-0000-0000-0000-000000000003','currency','USD','debit','0','credit','5000')
+  )
+);
+
+select set_config('test.cash_transfer_entry',public.transfer_cashbox_balance(
+  current_setting('test.org_id')::uuid,
+  current_setting('test.cash_source_box')::uuid,
+  current_setting('test.cash_destination_box')::uuid,
+  '2500',current_date,'cashbox transfer test','ops-cashbox-transfer-1'
+)::text,true);
+
+select is(
+  (select sum(jl.debit::numeric-jl.credit::numeric)::text
+   from public.journal_lines jl
+   where jl.org_id=current_setting('test.org_id')::uuid
+     and jl.account_id='dc000000-0000-0000-0000-000000000001'
+     and jl.currency='USD'),
+  '2500',
+  'cashbox transfer reduces the source by the exact amount without a negative balance'
+);
+select is(
+  (select sum(jl.debit::numeric-jl.credit::numeric)::text
+   from public.journal_lines jl
+   where jl.org_id=current_setting('test.org_id')::uuid
+     and jl.account_id='dc000000-0000-0000-0000-000000000002'
+     and jl.currency='USD'),
+  '2500',
+  'cashbox transfer increases the destination by the same amount'
+);
+select is(
+  public.transfer_cashbox_balance(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.cash_source_box')::uuid,
+    current_setting('test.cash_destination_box')::uuid,
+    '2500',current_date,'cashbox transfer test','ops-cashbox-transfer-1'
+  )::text,
+  current_setting('test.cash_transfer_entry'),
+  'retrying an identical cashbox transfer returns the original journal entry'
+);
+select throws_ok(
+  $$select public.transfer_cashbox_balance(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.cash_source_box')::uuid,
+    current_setting('test.cash_destination_box')::uuid,
+    '2400',current_date,'changed amount','ops-cashbox-transfer-1'
+  )$$,
+  '23505',null,
+  'reusing a cashbox transfer key with different values is rejected'
+);
+select throws_ok(
+  $$select public.transfer_cashbox_balance(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.cash_source_box')::uuid,
+    current_setting('test.cash_destination_box')::uuid,
+    '2600',current_date,'overdraw source box','ops-cashbox-transfer-overdraw'
+  )$$,
+  '23514',null,
+  'cashbox transfer rejects an amount greater than the available source balance'
+);
+select is(
+  (select count(*)::text
+   from public.journal_lines jl
+   where jl.entry_id=current_setting('test.cash_transfer_entry')::uuid),
+  '2',
+  'cashbox transfer posts exactly two ledger lines'
+);
+select is(
+  (select count(*)::text
+   from public.journal_lines jl
+   join public.accounts a on a.id=jl.account_id and a.org_id=jl.org_id
+   where jl.entry_id=current_setting('test.cash_transfer_entry')::uuid
+     and a.type in ('revenue','expense')),
+  '0',
+  'cashbox transfer has no profit and loss accounts'
+);
+select is(
+  (select count(*)::text
+   from public.audit_logs al
+   where al.org_id=current_setting('test.org_id')::uuid
+     and al.action='cashbox_transfer'
+     and al.data->>'key'='ops-cashbox-transfer-1'),
+  '1',
+  'cashbox transfer is recorded once in the audit log'
+);
+
 select lives_ok(
   $$select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
