@@ -37,8 +37,8 @@ begin
   from public.accounts a
   where a.org_id = p_org
     and a.id in (
-      select distinct (item->>'account_id')::uuid
-      from jsonb_array_elements(p_lines) as item
+      select distinct (line.value->>'account_id')::uuid
+      from jsonb_array_elements(p_lines) as line(value)
     )
   order by a.id
   for update;
