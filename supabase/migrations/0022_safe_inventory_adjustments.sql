@@ -53,8 +53,19 @@ begin
   v_delta_bigint := v_delta::bigint;
 
   if v_delta > 0 then
-    if p_unit_cost_minor is null or p_unit_cost_minor !~ '^(0|[1-9][0-9]{0,18})
-
+    if p_unit_cost_minor is null then
+      raise exception 'a nonnegative unit cost is required for stock increases' using errcode = '22023';
+    end if;
+    if p_unit_cost_minor !~ '^(0|[1-9][0-9]{0,18})$' then
+      raise exception 'unit cost must be a nonnegative integer minor-unit string' using errcode = '22023';
+    end if;
+    if p_unit_cost_minor::numeric > 9223372036854775807::numeric then
+      raise exception 'unit cost is out of range' using errcode = '22003';
+    end if;
+    v_unit_cost := p_unit_cost_minor::bigint;
+  elsif p_unit_cost_minor is not null then
+    raise exception 'unit cost must be omitted for stock decreases; branch average cost is calculated automatically' using errcode = '22023';
+  end if;
   v_request_hash := extensions.digest(convert_to(jsonb_build_object(
     'org',p_org,'branch',p_branch,'product',p_product,
     'delta_qty_milli',v_delta_bigint::text,
