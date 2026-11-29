@@ -29,6 +29,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [stock, setStock] = useState<Record<string, string>>({});
+  const [unassignedStock, setUnassignedStock] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
@@ -39,6 +40,12 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const [tax, setTax] = useState("0");
   const [track, setTrack] = useState(true);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [adjustProductId, setAdjustProductId] = useState("");
+  const [adjustDirection, setAdjustDirection] = useState<"in" | "out">("in");
+  const [adjustQty, setAdjustQty] = useState("");
+  const [adjustUnitCost, setAdjustUnitCost] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustRequestKey, setAdjustRequestKey] = useState("");
 
   const decOf = (c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2;
   const canEdit = role ? ["owner", "admin", "accountant"].includes(role) : false;
@@ -49,21 +56,18 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
     const pRes = await supabase.from("products").select("*").eq("org_id", orgId).order("name");
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
-    if (!selectedBranchId) {
-      setStock({});
-      setBusy(false);
-      return;
-    }
     const sRes = await supabase.from("v_stock_on_hand")
       .select("branch_id,product_id,qty_milli")
-      .eq("org_id", orgId)
-      .eq("branch_id", selectedBranchId);
-    if (sRes.error) notifyRef.current("err", `تعذر تحميل رصيد الفرع: ${sRes.error.message}`);
+      .eq("org_id", orgId);
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
-    for (const row of (sRes.data as Array<{ branch_id: string; product_id: string; qty_milli: string }> | null) ?? []) {
-      sm[row.product_id] = row.qty_milli;
+    const um: Record<string, string> = {};
+    for (const row of (sRes.data as Array<{ branch_id: string | null; product_id: string; qty_milli: string }> | null) ?? []) {
+      if (row.branch_id === null) um[row.product_id] = row.qty_milli;
+      else if (row.branch_id === selectedBranchId) sm[row.product_id] = row.qty_milli;
     }
     setStock(sm);
+    setUnassignedStock(um);
     setBusy(false);
   }, [orgId, selectedBranchId]);
 
@@ -120,6 +124,50 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   }
 
   const list = products.filter((p) => !search.trim() || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase()));
+  const stockProducts = products.filter((product) => product.track_stock && product.is_active !== false);
+
+  const localToday = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  };
+
+  async function submitInventoryAdjustment(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedBranchId) return notifyRef.current("err", "اختر الفرع قبل تسوية المخزون.");
+    const product = stockProducts.find((item) => item.id === adjustProductId);
+    if (!product) return notifyRef.current("err", "اختر صنفاً يتتبع المخزون.");
+    if (!adjustReason.trim()) return notifyRef.current("err", "سبب التسوية مطلوب لسجل التدقيق.");
+    try {
+      const quantity = parseMinor(adjustQty, 3);
+      if (quantity <= 0n) throw new Error("أدخل كمية موجبة أكبر من صفر");
+      const unitCost = adjustDirection === "in" ? parseMinor(adjustUnitCost || "", decOf(product.currency)) : null;
+      if (unitCost !== null && unitCost < 0n) throw new Error("تكلفة الوحدة لا يمكن أن تكون سالبة");
+      const delta = adjustDirection === "in" ? quantity : -quantity;
+      const key = adjustRequestKey || crypto.randomUUID();
+      setAdjustRequestKey(key);
+      setBusy(true);
+      const { data, error } = await supabase.rpc("record_inventory_adjustment", {
+        p_org: orgId,
+        p_branch: selectedBranchId,
+        p_product: product.id,
+        p_delta_qty_milli: delta.toString(),
+        p_unit_cost_minor: unitCost?.toString() ?? null,
+        p_reason: adjustReason.trim(),
+        p_date: localToday(),
+        p_key: key,
+      });
+      setBusy(false);
+      if (error) return notifyRef.current("err", `تعذرت تسوية المخزون: ${error.message}. أعد المحاولة بالبيانات نفسها لضمان عدم التكرار.`);
+      const result = data as { qty_after_milli?: string; value_minor?: string; replayed?: boolean } | null;
+      if (!result?.qty_after_milli) return notifyRef.current("err", "لم يصل تأكيد واضح من قاعدة البيانات؛ احتفظ بمفتاح العملية وأعد المحاولة دون تغيير البيانات.");
+      notifyRef.current("ok", `تمت التسوية. الرصيد الجديد: ${fmtQty(result.qty_after_milli)} ${product.unit}${result.replayed ? " (إعادة آمنة)" : ""}`);
+      setAdjustQty(""); setAdjustUnitCost(""); setAdjustReason(""); setAdjustRequestKey("");
+      void load();
+    } catch (ex) {
+      setBusy(false);
+      notifyRef.current("err", ex instanceof Error ? ex.message : "بيانات تسوية غير صالحة");
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -159,6 +207,27 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           </div>
         </form>
       )}
+      {canEdit && (
+        <form onSubmit={submitInventoryAdjustment} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <h3 className="font-bold text-sm">تسوية المخزون — زيادة أو نقص</h3>
+          <p className="text-[11px] text-slate-400">تُسجّل كل تسوية كحركة جديدة غير قابلة للمحو، وتُرحّل قيمة التسوية إلى قيد متوازن تلقائياً. النقص يُقيّم بمتوسط تكلفة الفرع، ولا يسمح النظام برصيد سالب.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+            <select value={adjustProductId} onChange={(e) => setAdjustProductId(e.target.value)} required className="px-3 py-2 text-sm border">
+              <option value="">اختر الصنف</option>
+              {stockProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
+            </select>
+            <select value={adjustDirection} onChange={(e) => setAdjustDirection(e.target.value as "in" | "out")} className="px-3 py-2 text-sm border">
+              <option value="in">زيادة المخزون</option><option value="out">نقص المخزون</option>
+            </select>
+            <input required value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
+            {adjustDirection === "in" && <input required value={adjustUnitCost} onChange={(e) => setAdjustUnitCost(e.target.value)} inputMode="decimal" placeholder={`تكلفة الوحدة (${stockProducts.find((p) => p.id === adjustProductId)?.currency ?? curr})`} className="px-3 py-2 text-sm border" />}
+            <input required value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} maxLength={250} placeholder="سبب التسوية" className="px-3 py-2 text-sm border" />
+            <button disabled={busy || !selectedBranchId || stockProducts.length === 0} className="bg-amber-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">{busy ? "جارٍ الترحيل..." : "اعتماد التسوية"}</button>
+          </div>
+          {adjustRequestKey && <p className="text-[11px] text-amber-300">توجد محاولة لم يُحسم تأكيدها. أعد الإرسال بالبيانات نفسها حتى يؤكد النظام نتيجتها دون تكرار.</p>}
+          {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر فرعاً أولاً لتفعيل تسوية المخزون.</p>}
+        </form>
+      )}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 overflow-x-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-sm">الأصناف المتوفرة ({list.length})</h3>
@@ -166,7 +235,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         </div>
         <table className="w-full text-xs">
           <thead className="border-b border-slate-800 text-slate-400">
-            <tr><th className="py-2 text-start">الرمز</th><th className="py-2 text-start">الصنف</th><th className="py-2 text-end">البيع</th><th className="py-2 text-end">التكلفة</th><th className="py-2 text-end">الرصيد</th>{canEdit && <th className="py-2 text-end">إجراء</th>}</tr>
+            <tr><th className="py-2 text-start">الرمز</th><th className="py-2 text-start">الصنف</th><th className="py-2 text-end">البيع</th><th className="py-2 text-end">التكلفة</th><th className="py-2 text-end">رصيد الفرع</th><th className="py-2 text-end">غير مخصص</th>{canEdit && <th className="py-2 text-end">إجراء</th>}</tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
             {list.map((p) => {
@@ -177,6 +246,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
                   <td className="py-2 text-end font-semibold">{formatMinor(p.price_minor, d)} {p.currency}</td>
                   <td className="py-2 text-end">{formatMinor(p.cost_minor, d)}</td>
                   <td className="py-2 text-end font-bold">{p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
+                  <td className="py-2 text-end">{p.track_stock ? `${fmtQty(unassignedStock[p.id] ?? "0")} ${p.unit}` : "—"}</td>
                   {canEdit && <td className="py-2 text-end"><button type="button" onClick={() => beginEditProduct(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-sky-300"><Pencil className="w-3 h-3" /> تعديل</button></td>}
                 </tr>
               );
