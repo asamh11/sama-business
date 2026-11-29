@@ -350,6 +350,9 @@ begin
     raise exception 'both cashboxes must use active asset accounts' using errcode = '22023';
   end if;
 
+  -- Match the global ledger posting lock order (idempotency key, then accounts).
+  perform pg_advisory_xact_lock(hashtextextended(p_org::text || ':journal:' || btrim(p_key), 0));
+
   -- Lock both accounts in one deterministic order, then read the current ledger balance.
   perform a.id
   from public.accounts a
