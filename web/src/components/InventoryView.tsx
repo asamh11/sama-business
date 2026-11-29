@@ -248,6 +248,77 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
     }
   }
 
+  async function submitInventoryTransfer(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedBranchId) return notifyRef.current("err", "اختر الفرع المصدر أولاً.");
+    if (!transferTargetBranchId || transferTargetBranchId === selectedBranchId) {
+      return notifyRef.current("err", "اختر فرعاً مستلماً مختلفاً عن الفرع المصدر.");
+    }
+    const product = stockProducts.find((item) => item.id === transferProductId);
+    if (!product) return notifyRef.current("err", "اختر صنفاً يتتبع المخزون.");
+    if (!transferReason.trim()) return notifyRef.current("err", "سبب التحويل مطلوب لسجل التدقيق.");
+
+    try {
+      const quantity = parseMinor(transferQty, 3);
+      if (quantity <= 0n) throw new Error("كمية التحويل يجب أن تكون أكبر من صفر.");
+      const key = transferRequestKey || crypto.randomUUID();
+      setTransferRequestKey(key);
+      try {
+        sessionStorage.setItem(`sama.pendingInventoryTransfer:${orgId}`, JSON.stringify({
+          key, sourceBranchId: selectedBranchId, targetBranchId: transferTargetBranchId,
+          productId: product.id, quantity: transferQty, reason: transferReason,
+        }));
+      } catch {
+        // The key stays in component state if session storage is disabled.
+      }
+
+      setBusy(true);
+      const { data, error } = await supabase.rpc("transfer_inventory_between_branches", {
+        p_org: orgId,
+        p_source_branch: selectedBranchId,
+        p_destination_branch: transferTargetBranchId,
+        p_product: product.id,
+        p_qty_milli: quantity.toString(),
+        p_date: localToday(),
+        p_reason: transferReason.trim(),
+        p_key: key,
+      });
+      setBusy(false);
+      if (error) {
+        if (typeof error.code === "string" && error.code.length > 0) {
+          setTransferRequestKey("");
+          try { sessionStorage.removeItem(`sama.pendingInventoryTransfer:${orgId}`); } catch { /* ignore */ }
+        }
+        return notifyRef.current("err", `تعذر نقل المخزون: ${error.message}. أعد المحاولة بالبيانات نفسها إذا كان انقطاع الاتصال هو السبب.`);
+      }
+
+      const result = data as {
+        qty_milli?: string; unit_cost_minor?: string;
+        source_qty_after_milli?: string; destination_qty_after_milli?: string;
+        replayed?: boolean;
+      } | null;
+      if (!result?.source_qty_after_milli || !result.destination_qty_after_milli) {
+        return notifyRef.current("err", "لم يصل تأكيد واضح للتحويل؛ احتفظ بمفتاح العملية وأعد المحاولة بالبيانات نفسها.");
+      }
+
+      const targetName = branches.find((branch) => branch.id === transferTargetBranchId)?.name ?? "الفرع المستلم";
+      notifyRef.current(
+        "ok",
+        `تم نقل ${fmtQty(result.qty_milli ?? quantity.toString())} ${product.unit} إلى ${targetName} بتكلفة ${formatMinor(result.unit_cost_minor ?? "0", decOf(product.currency))} لكل وحدة. لا يؤثر التحويل على الربح.${result.replayed ? " (إعادة آمنة)" : ""}`,
+      );
+      setTransferTargetBranchId("");
+      setTransferProductId("");
+      setTransferQty("");
+      setTransferReason("");
+      setTransferRequestKey("");
+      try { sessionStorage.removeItem(`sama.pendingInventoryTransfer:${orgId}`); } catch { /* ignore */ }
+      void load();
+    } catch (ex) {
+      setBusy(false);
+      notifyRef.current("err", ex instanceof Error ? ex.message : "بيانات تحويل المخزون غير صالحة.");
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -305,6 +376,31 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           </div>
           {adjustRequestKey && <p className="text-[11px] text-amber-300">توجد محاولة لم يُحسم تأكيدها. أعد الإرسال بالبيانات نفسها حتى يؤكد النظام نتيجتها دون تكرار.</p>}
           {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر فرعاً أولاً لتفعيل تسوية المخزون.</p>}
+        </form>
+      )}
+      {canEdit && (
+        <form onSubmit={submitInventoryTransfer} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div>
+            <h3 className="font-bold text-sm">تحويل مخزون بين الفروع</h3>
+            <p className="text-[11px] text-slate-400 mt-1">الفرع المحدد أعلاه هو المصدر. يستقبل الفرع الآخر الكمية بالتكلفة المتوسطة نفسها؛ لا يتم تسجيل إيراد أو مصروف أو تغيير إجمالي قيمة المخزون.</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
+            <select required value={transferProductId} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferProductId(e.target.value)} className="px-3 py-2 text-sm border">
+              <option value="">اختر الصنف</option>
+              {stockProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
+            </select>
+            <select required value={transferTargetBranchId} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferTargetBranchId(e.target.value)} className="px-3 py-2 text-sm border">
+              <option value="">إلى الفرع المستلم</option>
+              {branches.filter((branch) => branch.id !== selectedBranchId).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+            <input required value={transferQty} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferQty(e.target.value)} inputMode="decimal" placeholder="الكمية (حتى 3 منازل)" className="px-3 py-2 text-sm border" />
+            <input required value={transferReason} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferReason(e.target.value)} maxLength={250} placeholder="سبب التحويل" className="px-3 py-2 text-sm border" />
+            <button disabled={busy || !selectedBranchId || !transferProductId || !transferTargetBranchId} className="bg-blue-600 text-white py-2 px-4 rounded-xl text-sm font-semibold disabled:opacity-50">
+              {busy ? "جارٍ نقل المخزون..." : transferRequestKey ? "إعادة المحاولة الآمنة" : "اعتماد التحويل"}
+            </button>
+          </div>
+          {transferRequestKey && <p className="text-[11px] text-amber-300">هناك محاولة نقل لم يصل تأكيدها. الحقول مقفلة؛ أعد الإرسال بالبيانات نفسها حتى يعيد النظام النتيجة دون تكرار.</p>}
+          {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر الفرع المصدر أولاً.</p>}
         </form>
       )}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 overflow-x-auto">
