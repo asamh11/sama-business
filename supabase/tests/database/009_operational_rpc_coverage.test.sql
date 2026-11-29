@@ -159,7 +159,7 @@ select is(
 );
 
 select lives_ok(
-  $select public.post_journal_entry_safe(
+  $$select public.post_journal_entry_safe(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,
     'Safe journal test','ops-safe-journal-1',
     jsonb_build_array(
