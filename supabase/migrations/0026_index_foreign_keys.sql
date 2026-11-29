@@ -57,7 +57,4 @@ begin
 end;
 $migration$;
 
-comment on schema public is
-  'Active application schema; foreign-key supporting B-tree indexes are maintained by migration 0026.';
-
 commit;
