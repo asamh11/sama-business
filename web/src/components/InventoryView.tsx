@@ -1,6 +1,6 @@
 "use client";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Package, Plus, RefreshCw } from "lucide-react";
+import { Package, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
 import { resolveBranchSelection } from "@/lib/branch-selection";
@@ -17,6 +17,10 @@ type Props = {
 };
 
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
+const minorToInput = (value: string | number, decimals: number) => {
+  const raw = BigInt(value).toString().padStart(decimals + 1, "0");
+  return decimals ? `${raw.slice(0, -decimals)}.${raw.slice(-decimals)}` : raw;
+};
 
 export function InventoryView({ orgId, role, branches, currencies, defaultCurrency, notify }: Props) {
   const notifyRef = useRef(notify);
@@ -34,6 +38,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const [cost, setCost] = useState("");
   const [tax, setTax] = useState("0");
   const [track, setTrack] = useState(true);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
   const decOf = (c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2;
   const canEdit = role ? ["owner", "admin", "accountant"].includes(role) : false;
@@ -68,24 +73,50 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   }, [branches]);
   useEffect(() => { if (defaultCurrency && currencies.some((c) => c.code === defaultCurrency)) setCurr(defaultCurrency); else if (currencies[0] && !currencies.some((c) => c.code === curr)) setCurr(currencies[0].code); }, [defaultCurrency, currencies, curr]);
 
+  function resetProductForm() {
+    setEditingProductId(null);
+    setSku(""); setName(""); setUnit("قطعة"); setPrice(""); setCost(""); setTax("0"); setTrack(true);
+    if (defaultCurrency && currencies.some((c) => c.code === defaultCurrency)) setCurr(defaultCurrency);
+  }
+
+  function beginEditProduct(product: Product) {
+    const d = decOf(product.currency);
+    setEditingProductId(product.id);
+    setSku(product.sku); setName(product.name); setUnit(product.unit); setCurr(product.currency);
+    setPrice(minorToInput(product.price_minor, d));
+    setCost(minorToInput(product.cost_minor, d));
+    setTax(minorToInput(product.tax_bp, 2));
+    setTrack(product.track_stock);
+  }
+
   async function addProduct(e: FormEvent) {
     e.preventDefault();
     try {
       const d = decOf(curr);
-      const tPct = Number(tax.trim() || "0");
-      if (!Number.isFinite(tPct) || tPct < 0 || tPct > 100) throw new Error("الضريبة بين 0 و 100");
+      if (!sku.trim() || !name.trim()) throw new Error("رمز المنتج واسمه مطلوبان");
+      const priceMinor = parseMinor(price || "0", d);
+      const costMinor = parseMinor(cost || "0", d);
+      const taxBp = parseMinor(tax.trim() || "0", 2);
+      if (priceMinor < 0n || costMinor < 0n) throw new Error("السعر والتكلفة لا يمكن أن يكونا سالبين");
+      if (taxBp < 0n || taxBp > 10000n) throw new Error("الضريبة يجب أن تكون بين 0 و100% وبحد أقصى منزلتين عشريتين");
       setBusy(true);
-      const { error } = await supabase.from("products").insert({
-        org_id: orgId, sku: sku.trim(), name: name.trim(), unit: unit.trim() || "قطعة",
-        currency: curr, price_minor: parseMinor(price || "0", d).toString(),
-        cost_minor: parseMinor(cost || "0", d).toString(), tax_bp: Math.round(tPct * 100), track_stock: track,
-      });
+      const common = {
+        sku: sku.trim(), name: name.trim(),
+        price_minor: priceMinor.toString(), cost_minor: costMinor.toString(), tax_bp: Number(taxBp),
+      };
+      const result = editingProductId
+        ? await supabase.from("products").update(common).eq("org_id", orgId).eq("id", editingProductId).select("id").maybeSingle()
+        : await supabase.from("products").insert({ org_id: orgId, ...common, unit: unit.trim() || "قطعة", currency: curr, track_stock: track }).select("id").maybeSingle();
       setBusy(false);
-      if (error) return notifyRef.current("err", `تعذر إضافة المنتج: ${error.message}`);
-      setSku(""); setName(""); setPrice(""); setCost(""); setTax("0");
-      notifyRef.current("ok", "تمت إضافة المنتج بنجاح ✓");
+      if (result.error) return notifyRef.current("err", `${editingProductId ? "تعذر تعديل المنتج" : "تعذر إضافة المنتج"}: ${result.error.message}`);
+      if (!result.data) return notifyRef.current("err", "لم يتم حفظ المنتج. تحقق من صلاحياتك وحاول مجدداً.");
+      notifyRef.current("ok", editingProductId ? "تم تحديث بيانات المنتج ✓" : "تمت إضافة المنتج بنجاح ✓");
+      resetProductForm();
       void load();
-    } catch (ex) { notifyRef.current("err", ex instanceof Error ? ex.message : "بيانات غير صالحة"); }
+    } catch (ex) {
+      setBusy(false);
+      notifyRef.current("err", ex instanceof Error ? ex.message : "بيانات غير صالحة");
+    }
   }
 
   const list = products.filter((p) => !search.trim() || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase()));
@@ -107,17 +138,24 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
       </div>
       {canEdit && (
         <form onSubmit={addProduct} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-          <h3 className="font-bold text-sm">إضافة منتج جديد</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-sm">{editingProductId ? "تعديل بيانات المنتج" : "إضافة منتج جديد"}</h3>
+            {editingProductId && <button type="button" onClick={resetProductForm} className="text-xs text-slate-400 inline-flex items-center gap-1"><X className="w-3.5 h-3.5" /> إلغاء التعديل</button>}
+          </div>
+          {editingProductId && <p className="text-[11px] text-slate-400">يمكن تعديل الاسم والرمز والأسعار والضريبة. العملة والوحدة وتتبع المخزون ثابتة لحماية الحركات والفواتير التاريخية.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <input required value={sku} onChange={(e) => setSku(e.target.value)} placeholder="الرمز SKU" className="px-3 py-2 text-sm border" />
             <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الصنف" className="px-3 py-2 text-sm border" />
-            <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="الوحدة (قطعة)" className="px-3 py-2 text-sm border" />
-            <select value={curr} onChange={(e) => setCurr(e.target.value)} className="px-3 py-2 text-sm border">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
+            <input value={unit} onChange={(e) => setUnit(e.target.value)} disabled={Boolean(editingProductId)} placeholder="الوحدة (قطعة)" className="px-3 py-2 text-sm border disabled:opacity-60" />
+            <select value={curr} onChange={(e) => setCurr(e.target.value)} disabled={Boolean(editingProductId)} className="px-3 py-2 text-sm border disabled:opacity-60">{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.display_name ?? c.symbol ?? c.code}</option>)}</select>
             <input required value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="سعر البيع" className="px-3 py-2 text-sm border" />
             <input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="التكلفة / الجملة" className="px-3 py-2 text-sm border" />
             <input value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" placeholder="الضريبة %" className="px-3 py-2 text-sm border" />
-            <label className="flex items-center gap-2 text-xs px-2"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} /> تتبع المخزون</label>
-            <button disabled={busy} className="bg-emerald-600 text-white py-2 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> حفظ</button>
+            <label className="flex items-center gap-2 text-xs px-2"><input type="checkbox" checked={track} disabled={Boolean(editingProductId)} onChange={(e) => setTrack(e.target.checked)} /> تتبع المخزون</label>
+            <div className="flex flex-wrap gap-2">
+              <button disabled={busy} className="bg-emerald-600 text-white py-2 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> {busy ? "جارٍ الحفظ..." : editingProductId ? "حفظ التعديلات" : "إضافة المنتج"}</button>
+              {editingProductId && <button type="button" disabled={busy} onClick={resetProductForm} className="bg-slate-700 text-white py-2 px-4 rounded-xl text-sm">إلغاء</button>}
+            </div>
           </div>
         </form>
       )}
@@ -128,7 +166,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
         </div>
         <table className="w-full text-xs">
           <thead className="border-b border-slate-800 text-slate-400">
-            <tr><th className="py-2 text-start">الرمز</th><th className="py-2 text-start">الصنف</th><th className="py-2 text-end">البيع</th><th className="py-2 text-end">التكلفة</th><th className="py-2 text-end">الرصيد</th></tr>
+            <tr><th className="py-2 text-start">الرمز</th><th className="py-2 text-start">الصنف</th><th className="py-2 text-end">البيع</th><th className="py-2 text-end">التكلفة</th><th className="py-2 text-end">الرصيد</th>{canEdit && <th className="py-2 text-end">إجراء</th>}</tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
             {list.map((p) => {
@@ -139,6 +177,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
                   <td className="py-2 text-end font-semibold">{formatMinor(p.price_minor, d)} {p.currency}</td>
                   <td className="py-2 text-end">{formatMinor(p.cost_minor, d)}</td>
                   <td className="py-2 text-end font-bold">{p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
+                  {canEdit && <td className="py-2 text-end"><button type="button" onClick={() => beginEditProduct(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-sky-300"><Pencil className="w-3 h-3" /> تعديل</button></td>}
                 </tr>
               );
             })}
