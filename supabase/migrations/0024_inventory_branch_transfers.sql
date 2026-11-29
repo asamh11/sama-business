@@ -75,6 +75,7 @@ declare
   v_source_onhand numeric;
   v_source_value numeric;
   v_destination_onhand numeric;
+  v_destination_value numeric;
   v_qty bigint;
   v_unit_cost bigint;
   v_value numeric;
@@ -165,7 +166,8 @@ begin
     and sm.product_id=p_product
     and sm.branch_id=p_source_branch;
 
-  if v_source_onhand < 0 or v_source_value < 0 then
+  if v_source_onhand < 0 or v_source_value < 0
+     or (v_source_onhand = 0 and v_source_value <> 0) then
     raise exception 'source branch has a negative or inconsistent inventory balance' using errcode = '23514';
   end if;
   if v_source_onhand = 0 or v_qty::numeric > v_source_onhand then
@@ -178,15 +180,17 @@ begin
 
   v_unit_cost := round(v_source_value / v_source_onhand)::bigint;
 
-  select coalesce(sum(sm.qty_milli),0)::numeric
-  into v_destination_onhand
+  select coalesce(sum(sm.qty_milli),0)::numeric,
+         coalesce(sum(sm.qty_milli::numeric*sm.unit_cost_minor),0)::numeric
+  into v_destination_onhand,v_destination_value
   from public.stock_movements sm
   where sm.org_id=p_org
     and sm.product_id=p_product
     and sm.branch_id=p_destination_branch;
 
-  if v_destination_onhand < 0 then
-    raise exception 'destination branch has a negative inventory balance' using errcode = '23514';
+  if v_destination_onhand < 0 or v_destination_value < 0
+     or (v_destination_onhand = 0 and v_destination_value <> 0) then
+    raise exception 'destination branch has a negative or inconsistent inventory balance' using errcode = '23514';
   end if;
 
   v_value := round(v_qty::numeric * v_unit_cost / 1000);
