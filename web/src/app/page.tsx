@@ -1466,7 +1466,7 @@ export default function HomePage() {
 
           {section === "ai" && <SmartAiHub mode="ai" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
           {section === "contacts" && <DebtsProPanel orgId={activeOrgId} role={role} branches={branches} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
-          {section === "inventory" && <InventoryView orgId={activeOrgId} role={role} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} />}
+          {section === "inventory" && <InventoryView orgId={activeOrgId} role={role} branches={branches} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} />}
           {(section === "sales" || section === "purchases") && <InvoicesView kind={section === "purchases" ? "purchase" : "sales"} orgId={activeOrgId} userId={user.id} role={role} branches={branches} accounts={accounts} cashboxes={cashboxes} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} askConfirm={askConfirm} onPosted={() => void loadOrgData(activeOrgId)} />}
           {/* وحدات مخططة ولم تُبنَ بعد: لا تُعرض كمكتملة */}
           {navItems.find((n) => n.id === section)?.status === "soon" && (
