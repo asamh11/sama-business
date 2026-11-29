@@ -3,23 +3,26 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { Package, Plus, RefreshCw } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
+type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = {
   id: string; sku: string; name: string; unit: string; currency: string;
   price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean;
 };
 type Props = {
-  orgId: string; role: string | null; currencies: Currency[]; defaultCurrency: string;
+  orgId: string; role: string | null; branches: Branch[]; currencies: Currency[]; defaultCurrency: string;
   notify: (type: "ok" | "err", text: string) => void;
 };
 
 const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
-export function InventoryView({ orgId, role, currencies, defaultCurrency, notify }: Props) {
+export function InventoryView({ orgId, role, branches, currencies, defaultCurrency, notify }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [busy, setBusy] = useState(false);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [stock, setStock] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
@@ -38,19 +41,31 @@ export function InventoryView({ orgId, role, currencies, defaultCurrency, notify
   const load = useCallback(async () => {
     if (!orgId) return;
     setBusy(true);
-    const [pRes, sRes] = await Promise.all([
-      supabase.from("products").select("*").eq("org_id", orgId).order("name"),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
-    ]);
+    const pRes = await supabase.from("products").select("*").eq("org_id", orgId).order("name");
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
+    if (!selectedBranchId) {
+      setStock({});
+      setBusy(false);
+      return;
+    }
+    const sRes = await supabase.from("v_stock_on_hand")
+      .select("branch_id,product_id,qty_milli")
+      .eq("org_id", orgId)
+      .eq("branch_id", selectedBranchId);
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل رصيد الفرع: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
+    for (const row of (sRes.data as Array<{ branch_id: string; product_id: string; qty_milli: string }> | null) ?? []) {
+      sm[row.product_id] = row.qty_milli;
+    }
     setStock(sm);
     setBusy(false);
-  }, [orgId]);
+  }, [orgId, selectedBranchId]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    setSelectedBranchId((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
   useEffect(() => { if (defaultCurrency && currencies.some((c) => c.code === defaultCurrency)) setCurr(defaultCurrency); else if (currencies[0] && !currencies.some((c) => c.code === curr)) setCurr(currencies[0].code); }, [defaultCurrency, currencies, curr]);
 
   async function addProduct(e: FormEvent) {
@@ -79,6 +94,13 @@ export function InventoryView({ orgId, role, currencies, defaultCurrency, notify
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold text-base flex items-center gap-2"><Package className="w-5 h-5" /> المنتجات والمخزون</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="inventory-branch" className="text-xs font-semibold text-slate-500">فرع المخزون</label>
+          <select id="inventory-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 px-3 py-2 text-xs border rounded-xl">
+            <option value="">{branches.length > 1 ? "اختر الفرع لعرض رصيده" : "لا يوجد فرع"}</option>
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </div>
         <button type="button" onClick={() => void load()} className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 rounded-xl text-xs">
           <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> تحديث
         </button>
@@ -116,12 +138,13 @@ export function InventoryView({ orgId, role, currencies, defaultCurrency, notify
                   <td className="py-2 font-mono">{p.sku}</td><td className="py-2 font-medium">{p.name}</td>
                   <td className="py-2 text-end font-semibold">{formatMinor(p.price_minor, d)} {p.currency}</td>
                   <td className="py-2 text-end">{formatMinor(p.cost_minor, d)}</td>
-                  <td className="py-2 text-end font-bold">{p.track_stock ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "خدمة"}</td>
+                  <td className="py-2 text-end font-bold">{p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {branches.length > 1 && !selectedBranchId && <p className="text-xs text-amber-700 py-2">اختر الفرع لعرض رصيده المستقل. لا يتم جمع أرصدة الفروع في رقم واحد حتى لا تختلط الكميات المتاحة للبيع.</p>}
         {list.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد أصناف بعد — أضف أول صنف ثم أدخل كميته من «المشتريات».</p>}
       </div>
     </div>
