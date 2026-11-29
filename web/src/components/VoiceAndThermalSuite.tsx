@@ -119,15 +119,28 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   const loadProducts = useCallback(async () => {
     if (!orgId) return;
-    const [pRes, sRes] = await Promise.all([
-      supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
-    ]);
+    const pRes = await supabase.from("products")
+      .select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock")
+      .eq("org_id", orgId);
+    if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as ProductRow[]) ?? []);
+
+    if (!selectedBranchId) {
+      setStockMap({});
+      return;
+    }
+
+    const sRes = await supabase.from("v_stock_on_hand_by_branch")
+      .select("product_id,qty_milli")
+      .eq("org_id", orgId)
+      .eq("branch_id", selectedBranchId);
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
+    for (const row of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
+      sm[row.product_id] = row.qty_milli;
+    }
     setStockMap(sm);
-  }, [orgId]);
+  }, [orgId, selectedBranchId]);
 
   useEffect(() => { void loadProducts(); }, [loadProducts]);
 
