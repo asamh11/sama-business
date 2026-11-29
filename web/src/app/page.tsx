@@ -43,6 +43,7 @@ import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
 import { resolveBranchSelection } from "@/lib/branch-selection";
+import { buildCashboxTransfer } from "@/lib/cashbox-transfer";
 
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
 type Org = { id: string; name: string; base_currency: string; default_currency?: string; created_at: string };
@@ -157,6 +158,12 @@ export default function HomePage() {
   const [cbBranch, setCbBranch] = useState("");
   const [cbAccount, setCbAccount] = useState("");
   const [cbCurr, setCbCurr] = useState("USD");
+  const [transferSourceId, setTransferSourceId] = useState("");
+  const [transferTargetId, setTransferTargetId] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferMemo, setTransferMemo] = useState("");
+  const [transferDate, setTransferDate] = useState(todayISO());
+  const [transferRequestKey, setTransferRequestKey] = useState("");
 
   // Journal form
   const [jeBranch, setJeBranch] = useState("");
@@ -332,6 +339,15 @@ export default function HomePage() {
     setJeBranch((current) => resolveBranchSelection(current, branches));
     setCbBranch((current) => resolveBranchSelection(current, branches));
   }, [branches]);
+
+  useEffect(() => {
+    setTransferSourceId("");
+    setTransferTargetId("");
+    setTransferAmount("");
+    setTransferMemo("");
+    setTransferDate(todayISO());
+    setTransferRequestKey("");
+  }, [activeOrgId]);
 
   function authErrorMessage(error: { message: string; code?: string }) {
     const code = error.code ?? "";
@@ -515,6 +531,54 @@ export default function HomePage() {
     setCbName("");
     notify("ok", "تمت إضافة الصندوق");
     loadOrgData(activeOrgId);
+  }
+
+  function handleCashboxTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    askConfirm(
+      "تأكيد التحويل بين الصناديق",
+      "سيُسجّل التحويل كقيد مزدوج بين حسابي الصندوقين في العملة نفسها، ولن يُحتسب إيراداً أو ربحاً. هل تريد المتابعة؟",
+      () => { void doCashboxTransfer(); },
+    );
+  }
+
+  async function doCashboxTransfer() {
+    const source = cashboxes.find((cashbox) => cashbox.id === transferSourceId);
+    const destination = cashboxes.find((cashbox) => cashbox.id === transferTargetId);
+    if (!activeOrgId || !source || !destination) return notify("err", "اختر صندوق المصدر والصندوق المستلم.");
+    const sourceAccount = accounts.find((account) => account.id === source.account_id);
+    const destinationAccount = accounts.find((account) => account.id === destination.account_id);
+    if (!sourceAccount?.is_active || !destinationAccount?.is_active || sourceAccount.type !== "asset" || destinationAccount.type !== "asset") {
+      return notify("err", "يجب ربط الصندوقين بحسابين نشطين من نوع الأصول.");
+    }
+    try {
+      const amountMinor = parseMinor(transferAmount, decimalsOf(source.currency));
+      const transfer = buildCashboxTransfer(source, destination, amountMinor);
+      const key = transferRequestKey || crypto.randomUUID();
+      setTransferRequestKey(key);
+      setBusy(true);
+      const { error } = await supabase.rpc("post_journal_entry_safe", {
+        p_org: activeOrgId,
+        p_branch: transfer.branchId,
+        p_date: transferDate,
+        p_memo: `تحويل داخلي بين الصناديق: ${source.name} ← ${destination.name}${transferMemo.trim() ? ` — ${transferMemo.trim()}` : ""}`,
+        p_key: key,
+        p_lines: transfer.lines,
+      });
+      setBusy(false);
+      if (error) return notify("err", `تعذر تأكيد التحويل: ${error.message}. أعد المحاولة بالبيانات نفسها لضمان عدم التكرار.`);
+      notify("ok", `تم تحويل ${formatMinor(amountMinor, decimalsOf(source.currency))} ${source.currency} من «${source.name}» إلى «${destination.name}». لم يُسجّل كإيراد.`);
+      setTransferSourceId("");
+      setTransferTargetId("");
+      setTransferAmount("");
+      setTransferMemo("");
+      setTransferDate(todayISO());
+      setTransferRequestKey("");
+      await loadOrgData(activeOrgId);
+    } catch (error) {
+      setBusy(false);
+      notify("err", error instanceof Error ? error.message : "تعذر إعداد تحويل صحيح بين الصناديق.");
+    }
   }
 
   async function handleSaveCurrencySettings() {
@@ -1188,6 +1252,38 @@ export default function HomePage() {
                     {currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
                   </select>
                   <button className="bg-emerald-600 hover:bg-emerald-500 py-2 rounded-xl text-sm">إضافة صندوق</button>
+                </form>
+                <form onSubmit={handleCashboxTransfer} className="rounded-2xl border border-slate-700 bg-slate-950/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-bold text-sm">تحويل داخلي بين الصناديق</h3>
+                      <p className="text-[11px] text-slate-400 mt-1">قيد مزدوج بين أصلين: لا يغيّر الإيرادات أو المصروفات أو صافي الربح.</p>
+                    </div>
+                    <span className="text-[10px] rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-300">بدون أثر على الربح</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
+                    <select required value={transferSourceId} disabled={Boolean(transferRequestKey)} onChange={(e) => { setTransferSourceId(e.target.value); setTransferTargetId(""); }} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+                      <option value="">من الصندوق المصدر</option>
+                      {cashboxes.map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name} · {cashbox.currency}</option>)}
+                    </select>
+                    <select required value={transferTargetId} disabled={Boolean(transferRequestKey) || !transferSourceId} onChange={(e) => setTransferTargetId(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+                      <option value="">إلى الصندوق المستلم</option>
+                      {cashboxes.filter((cashbox) => {
+                        const source = cashboxes.find((item) => item.id === transferSourceId);
+                        return source && cashbox.id !== source.id && cashbox.branch_id === source.branch_id && cashbox.currency === source.currency;
+                      }).map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name}</option>)}
+                    </select>
+                    <input required value={transferAmount} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferAmount(e.target.value)} inputMode="decimal" placeholder="مبلغ التحويل" className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                    <input required type="date" value={transferDate} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferDate(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                    <input value={transferMemo} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferMemo(e.target.value)} maxLength={180} placeholder="ملاحظة (اختياري)" className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-400">التحويل متاح حالياً بين صندوقين في الفرع نفسه وبالعملة نفسها. اختر حسابين نشطين من الأصول.</p>
+                    <button disabled={busy || !canPost || !transferSourceId || !transferTargetId} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 px-4 py-2 rounded-xl text-sm font-semibold">
+                      {busy ? "جارٍ ترحيل التحويل..." : transferRequestKey ? "إعادة المحاولة الآمنة" : "تأكيد التحويل"}
+                    </button>
+                  </div>
+                  {transferRequestKey && <p className="text-[11px] text-amber-300">هناك محاولة تحويل لم يصل تأكيدها. الحقول مقفلة؛ أعد الإرسال بالبيانات نفسها حتى يعيد النظام النتيجة دون إنشاء تحويل مكرر.</p>}
                 </form>
                 <div className="grid sm:grid-cols-3 gap-2">
                   {cashboxes.map((cb) => (
