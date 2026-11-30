@@ -1,5 +1,10 @@
-const CACHE_NAME = "sama-static-v1";
-const STATIC_ASSETS = ["/offline.html", "/icons/sama-icon.svg"];
+const CACHE_NAME = "sama-static-v2";
+const scopePath = new URL(self.registration.scope).pathname;
+const BASE_PATH = scopePath.endsWith("/") ? scopePath : `${scopePath}/`;
+const assetUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
+const STATIC_ASSETS = [assetUrl("offline.html"), assetUrl("icons/sama-icon.svg")];
+const NEXT_STATIC_PREFIX = assetUrl("_next/static/");
+const ICONS_PREFIX = assetUrl("icons/");
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
@@ -26,12 +31,12 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).catch(async () => {
       const cache = await caches.open(CACHE_NAME);
-      return (await cache.match("/offline.html")) || Response.error();
+      return (await cache.match(assetUrl("offline.html"))) || Response.error();
     }));
     return;
   }
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (url.pathname.startsWith(NEXT_STATIC_PREFIX) || url.pathname.startsWith(ICONS_PREFIX)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
