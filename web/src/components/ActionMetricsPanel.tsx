@@ -38,6 +38,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
   const [entriesDates, setEntriesDates] = useState<string[]>([]);
   const [movesDates, setMovesDates] = useState<string[]>([]);
   const [productsCount, setProductsCount] = useState(0);
+  const [trackedProductsCount, setTrackedProductsCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [contactsTotal, setContactsTotal] = useState(0);
   const [contactsSettled, setContactsSettled] = useState(0);
@@ -50,7 +51,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     const requestId = ++loadRequestRef.current;
     setBusy(true);
     setLoadError(null);
-    setInvoices([]); setEntriesDates([]); setMovesDates([]); setProductsCount(0); setLowStockCount(0);
+    setInvoices([]); setEntriesDates([]); setMovesDates([]); setProductsCount(0); setTrackedProductsCount(0); setLowStockCount(0);
     setContactsTotal(0); setContactsSettled(0); setAudits([]);
     const t0 = performance.now();
     const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
@@ -77,6 +78,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     setMovesDates(((mvR.data as Array<{ created_at: string }>) ?? []).map((x) => x.created_at.slice(0, 10)));
     const prods = (prR.data as Array<{ id: string; track_stock: boolean }>) ?? [];
     setProductsCount(prods.length);
+    setTrackedProductsCount(prods.filter((product) => product.track_stock).length);
     const sm: Record<string, bigint> = {};
     for (const r of (stR.data as Array<{ product_id: string; qty_milli: string }>) ?? []) sm[r.product_id] = BigInt(r.qty_milli);
     setLowStockCount(prods.filter((p) => p.track_stock && (sm[p.id] ?? ZERO) <= BigInt(5000)).length);
@@ -113,7 +115,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
 
   const salesPct = sales.length ? Math.round((salesPosted.length / sales.length) * 100) : null;
   const purPct = purchases.length ? Math.round((purchasesPosted.length / purchases.length) * 100) : null;
-  const stockPct = productsCount ? Math.round(((productsCount - lowStockCount) / productsCount) * 100) : null;
+  const stockPct = trackedProductsCount ? Math.round(((trackedProductsCount - lowStockCount) / trackedProductsCount) * 100) : null;
   const collectPct = contactsTotal ? Math.round((contactsSettled / contactsTotal) * 100) : null;
 
   const measuredRates = [salesPct, purPct, stockPct, collectPct].filter((value): value is number => value !== null);
@@ -129,7 +131,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
   const cards = [
     { title: "إجراءات المبيعات", count: `${salesPosted.length} / ${sales.length} مرحّلة`, sub: `القيمة: ${sumByCurr(salesPosted)}`, pct: salesPct ?? 0, pctLabel: salesPct === null ? "—" : `${salesPct}%` },
     { title: "إجراءات المشتريات", count: `${purchasesPosted.length} / ${purchases.length} مرحّلة`, sub: `القيمة: ${sumByCurr(purchasesPosted)}`, pct: purPct ?? 0, pctLabel: purPct === null ? "—" : `${purPct}%` },
-    { title: "حركات المخزون", count: `${movesIn} حركة | ${productsCount} صنف`, sub: lowStockCount > 0 ? `${lowStockCount} أصناف برصيد 5 وحدات أو أقل` : "لا توجد أصناف دون حد 5 وحدات ✓", pct: stockPct ?? 0, pctLabel: stockPct === null ? "—" : `${stockPct}%` },
+    { title: "حركات المخزون", count: `${movesIn} حركة | ${productsCount} صنف`, sub: lowStockCount > 0 ? `${lowStockCount} أصناف متتبعة بإجمالي رصيد عبر الفروع 5 وحدات أو أقل` : "لا توجد أصناف متتبعة دون حد 5 وحدات إجمالياً ✓", pct: stockPct ?? 0, pctLabel: stockPct === null ? "—" : `${stockPct}%` },
     { title: "القيود المحاسبية", count: `${entriesIn} قيد مرحّل`, sub: "راجع ميزان المراجعة للتحقق من اتزان المدين والدائن", pct: 0, pctLabel: "غير مفحوص" },
     { title: "الأطراف بلا ذمم مفتوحة", count: `${contactsSettled} / ${contactsTotal}`, sub: `نسبة الأطراف ذات الرصيد المفتوح الصفري ${collectPct === null ? "غير متاحة" : `${collectPct}%`}`, pct: collectPct ?? 0, pctLabel: collectPct === null ? "—" : `${collectPct}%` },
     { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: `زمن قياس الاستجابة: ${latencyMs} ms`, pct: 100, pctLabel: "100%" },
