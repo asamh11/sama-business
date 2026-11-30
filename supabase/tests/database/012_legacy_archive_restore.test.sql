@@ -7,6 +7,17 @@ insert into auth.users(id,email) values
   ('ca000000-0000-0000-0000-000000000001','legacy-restore-owner@test.local'),
   ('ca000000-0000-0000-0000-000000000002','legacy-restore-member@test.local');
 
+select set_config('request.jwt.claim.sub','ca000000-0000-0000-0000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select set_config('request.jwt.claims',jsonb_build_object(
+  'sub','ca000000-0000-0000-0000-000000000001','role','authenticated'
+)::text,true);
+select set_config(
+  'test.live_org_id',
+  public.create_organization('Current Live Organization','USD')::text,
+  true
+);
+
 create schema sama_pre_reset_20261128;
 
 create table sama_pre_reset_20261128.organizations (
@@ -327,6 +338,8 @@ select is((select count(*)::integer from private.legacy_restore_backup_manifest)
   'a private before-image is captured for every live table changed by the restore');
 select is((select count(*)::integer from private.legacy_restore_before_organizations),1,
   'the private organization before-image contains the pre-restore live organization');
+select ok(exists(select 1 from public.organizations where id=current_setting('test.live_org_id')::uuid),
+  'the existing live organization remains intact after restoring the archive');
 select ok(not has_schema_privilege('anon','private','USAGE')
   and not has_schema_privilege('authenticated','private','USAGE'),
   'the private restore and backup schema is not exposed to app roles');
