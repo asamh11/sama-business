@@ -101,6 +101,7 @@ const todayISO = () => {
 
 export default function HomePage() {
   const orgLoadRequestRef = useRef(0);
+  const baseLoadRequestRef = useRef(0);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
@@ -180,15 +181,18 @@ export default function HomePage() {
   const [actCode, setActCode] = useState("");
 
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? null;
+  const authenticatedUserId = user?.id ?? "";
   const decimalsOf = (code: string) => currencies.find((c) => c.code === code)?.decimals ?? 2;
 
   const notify = (type: "ok" | "err", text: string) => setMsg({ type, text });
 
   const loadBase = useCallback(async () => {
+    const requestId = ++baseLoadRequestRef.current;
     const [currRes, orgRes] = await Promise.all([
       supabase.from("currencies").select("code,decimals,display_name,symbol,is_active").order("code"),
       supabase.from("organizations").select("id,name,base_currency,default_currency,created_at").order("created_at"),
     ]);
+    if (requestId !== baseLoadRequestRef.current) return;
     if (orgRes.error) {
       notify(
         "err",
@@ -332,8 +336,25 @@ export default function HomePage() {
   }, [user, activeOrgId]);
 
   useEffect(() => {
-    if (user) loadBase();
-  }, [user, loadBase]);
+    baseLoadRequestRef.current += 1;
+    orgLoadRequestRef.current += 1;
+    setOrgs([]);
+    setActiveOrgId("");
+    setBranches([]);
+    setAccounts([]);
+    setCashboxes([]);
+    setEntries([]);
+    setLines([]);
+    setAudits([]);
+    setRole(null);
+    setIsOwner(false);
+    setOwnerRows([]);
+    if (authenticatedUserId) void loadBase();
+    return () => {
+      baseLoadRequestRef.current += 1;
+      orgLoadRequestRef.current += 1;
+    };
+  }, [authenticatedUserId, loadBase]);
 
   useEffect(() => {
     if (activeOrgId) loadOrgData(activeOrgId);
