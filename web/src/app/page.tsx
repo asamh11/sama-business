@@ -43,6 +43,7 @@ import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
 import { resolveBranchSelection } from "@/lib/branch-selection";
+import { createAuthSessionGate } from "@/lib/auth-session-gate";
 import { buildCashboxTransfer } from "@/lib/cashbox-transfer";
 
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
@@ -283,21 +284,33 @@ export default function HomePage() {
   }, [currencyCatalog, orgs]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) notify("err", `تعذر التحقق من جلسة الدخول: ${error.message}`);
-      setUser(data.session?.user ?? null);
-      setAuthLoading(false);
-    }).catch((error: unknown) => {
-      notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
-      setAuthLoading(false);
-    });
+    const sessionGate = createAuthSessionGate();
+
+    // Subscribe before reading the initial session. If a sign-in/sign-out event
+    // wins the race, a late getSession() response must not overwrite that newer state.
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!sessionGate.registerAuthEvent()) return;
       if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
       if (event === "SIGNED_IN" || event === "SIGNED_OUT") setIsPasswordRecovery(false);
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
-    return () => sub.subscription.unsubscribe();
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!sessionGate.mayApplyInitialSession()) return;
+      if (error) notify("err", `تعذر التحقق من جلسة الدخول: ${error.message}`);
+      setUser(data.session?.user ?? null);
+      setAuthLoading(false);
+    }).catch((error: unknown) => {
+      if (!sessionGate.mayApplyInitialSession()) return;
+      notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
+      setAuthLoading(false);
+    });
+
+    return () => {
+      sessionGate.dispose();
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -322,11 +335,19 @@ export default function HomePage() {
   }, [user]);
 
   useEffect(() => {
-    if (!isOwner || (section as string) !== "owner") return;
-    supabase.rpc("owner_overview").then(({ data, error }) => {
+    let isCurrent = true;
+    if (!isOwner || (section as string) !== "owner") {
+      setOwnerRows([]);
+      return () => { isCurrent = false; };
+    }
+
+    void supabase.rpc("owner_overview").then(({ data, error }) => {
+      if (!isCurrent) return;
       if (error) notify("err", `تعذر تحميل لوحة المالك: ${error.message}`);
       else setOwnerRows((data as Array<Record<string, string | number | null>>) ?? []);
     });
+
+    return () => { isCurrent = false; };
   }, [isOwner, section]);
 
   function issueCode() {
@@ -340,9 +361,27 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    if (!user || !activeOrgId) { setRole(null); return; }
-    supabase.from("memberships").select("role").eq("org_id", activeOrgId).eq("user_id", user.id).maybeSingle()
-      .then(({ data }) => setRole((data?.role as string | undefined) ?? null));
+    let isCurrent = true;
+    if (!user || !activeOrgId) {
+      setRole(null);
+      return () => { isCurrent = false; };
+    }
+
+    // Clear the previous organization's role immediately. A slow response from an
+    // earlier organization must never leave stale permissions visible after a switch.
+    setRole(null);
+    void supabase.from("memberships")
+      .select("role")
+      .eq("org_id", activeOrgId)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!isCurrent) return;
+        // Fail closed: missing membership or a read error means a read-only UI.
+        setRole(error ? null : ((data?.role as string | undefined) ?? null));
+      });
+
+    return () => { isCurrent = false; };
   }, [user, activeOrgId]);
 
   useEffect(() => {
@@ -1101,7 +1140,7 @@ export default function HomePage() {
       ) : (
         <>
           {/* القائمة الرئيسية (حسب نمط الحساب والمواصفات) */}
-          <nav className="sama-main-nav" aria-label="main">
+          <nav className="sama-main-nav" aria-label={lang === "ar" ? "التنقل الرئيسي" : "Main navigation"}>
             {navItems.map((item) => {
               const active = section === item.id;
               const ItemIcon = NAV_ICONS[item.id];
