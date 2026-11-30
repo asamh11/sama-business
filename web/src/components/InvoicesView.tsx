@@ -10,9 +10,9 @@ import { resolveBranchSelection } from "@/lib/branch-selection";
 type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
-type Product = { id: string; sku: string; name: string; unit?: string; currency: string; price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock?: boolean };
-type ContactBrief = { id: string; name: string; kind: "customer" | "supplier" | "both"; currency: string; credit_limit_minor?: string | number };
-type Invoice = { id: string; kind: "sales" | "purchase"; number: string; party_name: string | null; contact_id?: string | null; branch_id?: string | null; currency: string; issue_date: string; due_date?: string | null; status: string; total_minor: string | number; paid_minor?: string | number; verification_code?: string | null };
+type Product = { id: string; sku: string; name: string; unit?: string; currency: string; price_minor: string; cost_minor: string; tax_bp: number; track_stock?: boolean };
+type ContactBrief = { id: string; name: string; kind: "customer" | "supplier" | "both"; currency: string; credit_limit_minor?: string };
+type Invoice = { id: string; kind: "sales" | "purchase"; number: string; party_name: string | null; contact_id?: string | null; branch_id?: string | null; currency: string; issue_date: string; due_date?: string | null; status: string; total_minor: string; paid_minor?: string; verification_code?: string | null };
 type Cfg = { receivable_account_id: string; sales_account_id: string; tax_account_id: string; inventory_account_id: string; cogs_account_id: string; payable_account_id: string; input_tax_account_id: string };
 type Cashbox = { id: string; name: string; currency: string; branch_id: string | null };
 type DraftLine = { productId: string; itemQuery: string; qty: string; unitPrice: string; discPct: string; taxPct: string };
@@ -89,12 +89,12 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     const requestId = ++loadRequestRef.current;
     setBusy(true);
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
-      supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
+      supabase.from("v_products_safe").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
       supabase.from("v_stock_on_hand_by_branch").select("branch_id,product_id,qty_milli").eq("org_id", orgId).eq("branch_id", branchId),
-      supabase.from("invoices").select("id,kind,number,party_name,contact_id,branch_id,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
+      supabase.from("v_invoices_safe").select("id,kind,number,party_name,contact_id,branch_id,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
       supabase.from("org_settings").select("*").eq("org_id", orgId).maybeSingle(),
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
-      supabase.from("contacts").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
+      supabase.from("v_contacts_safe").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
     if (requestId !== loadRequestRef.current) return;
     if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
