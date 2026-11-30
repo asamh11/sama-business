@@ -2,7 +2,7 @@
 
 ## الحالة المثبتة في GitHub Actions
 
-آخر تشغيل كامل: **CI #311** على الفرع `work/full-audit-update6-2026-11-30`، commit `0b589cc63f4a3662c7c06d99089ab5623660f7fe`.
+آخر تشغيل كامل: **CI #338** على الفرع `work/full-audit-update6-2026-11-30`، commit `f80763860697111c82de38eed17bc560854b5ad7`.
 
 - `supabase db reset`: نجح، وتم تطبيق جميع الترحيلات من `0001_foundation.sql` حتى `0028_exact_money_read_models.sql`.
 - `supabase test db`: **11 ملف pgTAP، 271 اختباراً/تأكيداً، Result: PASS**.
