@@ -1,9 +1,16 @@
 name: Deploy Sama Business to GitHub Pages
 
 on:
-  # Production deployment is intentionally manual. Merging code must not
-  # publish a frontend that may require unapplied Supabase migrations.
+  # Manual deployment stays available for release control.
   workflow_dispatch:
+  # Publish the explicitly scoped visual-only layer after it reaches main.
+  # Database/schema-only changes do not trigger this workflow.
+  push:
+    branches:
+      - main
+    paths:
+      - "web/src/app/layout.tsx"
+      - "web/src/app/sama-simple-experience.css"
 
 permissions:
   contents: read
