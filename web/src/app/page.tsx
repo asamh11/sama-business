@@ -322,11 +322,19 @@ export default function HomePage() {
   }, [user]);
 
   useEffect(() => {
-    if (!isOwner || (section as string) !== "owner") return;
-    supabase.rpc("owner_overview").then(({ data, error }) => {
+    let isCurrent = true;
+    if (!isOwner || (section as string) !== "owner") {
+      setOwnerRows([]);
+      return () => { isCurrent = false; };
+    }
+
+    void supabase.rpc("owner_overview").then(({ data, error }) => {
+      if (!isCurrent) return;
       if (error) notify("err", `تعذر تحميل لوحة المالك: ${error.message}`);
       else setOwnerRows((data as Array<Record<string, string | number | null>>) ?? []);
     });
+
+    return () => { isCurrent = false; };
   }, [isOwner, section]);
 
   function issueCode() {
@@ -340,9 +348,27 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    if (!user || !activeOrgId) { setRole(null); return; }
-    supabase.from("memberships").select("role").eq("org_id", activeOrgId).eq("user_id", user.id).maybeSingle()
-      .then(({ data }) => setRole((data?.role as string | undefined) ?? null));
+    let isCurrent = true;
+    if (!user || !activeOrgId) {
+      setRole(null);
+      return () => { isCurrent = false; };
+    }
+
+    // Clear the previous organization's role immediately. A slow response from an
+    // earlier organization must never leave stale permissions visible after a switch.
+    setRole(null);
+    void supabase.from("memberships")
+      .select("role")
+      .eq("org_id", activeOrgId)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!isCurrent) return;
+        // Fail closed: missing membership or a read error means a read-only UI.
+        setRole(error ? null : ((data?.role as string | undefined) ?? null));
+      });
+
+    return () => { isCurrent = false; };
   }, [user, activeOrgId]);
 
   useEffect(() => {
