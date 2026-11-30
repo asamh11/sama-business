@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, FileSpreadsheet, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor } from "@/lib/money";
@@ -13,6 +13,7 @@ type Props = { orgId: string; defaultCurrency: string; currencies: Currency[] };
 const ZERO = BigInt(0);
 
 export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props) {
+  const loadRequestRef = useRef(0);
   const [curr, setCurr] = useState(defaultCurrency || "USD");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -37,6 +38,7 @@ export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props
 
   const loadAll = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     setLoadError(null);
     const [sumRes, pageRes] = await Promise.all([
@@ -54,6 +56,7 @@ export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props
         p_search: search.trim() || null,
       }),
     ]);
+    if (requestId !== loadRequestRef.current) return;
 
     if (sumRes.error || pageRes.error) {
       setLoadError(sumRes.error?.message || pageRes.error?.message || "تعذر تحميل البيانات الكاملة");
@@ -77,7 +80,10 @@ export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props
     setBusy(false);
   }, [orgId, fromDate, toDate, page, pageSize, search]);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
+  useEffect(() => {
+    void loadAll();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadAll]);
 
   const currRows = summaryRows.filter((r) => r.currency === curr);
   const d = decOf(curr);
