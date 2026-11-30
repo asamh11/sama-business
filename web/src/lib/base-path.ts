@@ -1,6 +1,6 @@
 export function normalizeBasePath(basePath: string | undefined): string {
-  const normalized = (basePath ?? "").trim().replace(/^\\/+|\\/+$/g, "");
-  return normalized ? `/${normalized}` : "";
+  const segments = (basePath ?? "").trim().split("/").filter(Boolean);
+  return segments.length ? `/${segments.join("/")}` : "";
 }
 
 export function withBasePath(path: string, basePath?: string): string {
