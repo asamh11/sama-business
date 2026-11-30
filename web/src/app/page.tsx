@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   AlertCircle,
@@ -100,6 +100,7 @@ const todayISO = () => {
 };
 
 export default function HomePage() {
+  const orgLoadRequestRef = useRef(0);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
@@ -215,6 +216,7 @@ export default function HomePage() {
 
   const loadOrgData = useCallback(async (orgId: string) => {
     if (!orgId) return;
+    const requestId = ++orgLoadRequestRef.current;
     setBusy(true);
     const [bRes, aRes, cRes, eRes, lRes, auRes, curRes] = await Promise.all([
       supabase.from("branches").select("*").eq("org_id", orgId).order("name"),
@@ -225,6 +227,7 @@ export default function HomePage() {
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(30),
       supabase.from("organization_currencies").select("currency_code,enabled,is_default").eq("org_id", orgId).eq("enabled", true),
     ]);
+    if (requestId !== orgLoadRequestRef.current) return;
     // احتياط: إن لم يُطبَّق 0004 بعد، نعود للتحميل القديم (محدود بـ 1000 سطر وينبّه التنبيه).
     let lineRows = lRes.data;
     let lineErr = lRes.error;
@@ -233,6 +236,7 @@ export default function HomePage() {
       lineRows = old.data;
       lineErr = old.error;
     }
+    if (requestId !== orgLoadRequestRef.current) return;
     const currencyTableMissing = Boolean(
       curRes.error &&
       (curRes.error.code === "PGRST205" ||
@@ -333,6 +337,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (activeOrgId) loadOrgData(activeOrgId);
+    return () => { orgLoadRequestRef.current += 1; };
   }, [activeOrgId, loadOrgData]);
 
   useEffect(() => {
