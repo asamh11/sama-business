@@ -134,7 +134,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     { title: "حركات المخزون", count: `${movesIn} حركة | ${productsCount} صنف`, sub: lowStockCount > 0 ? `${lowStockCount} أصناف متتبعة بإجمالي رصيد عبر الفروع 5 وحدات أو أقل` : "لا توجد أصناف متتبعة دون حد 5 وحدات إجمالياً ✓", pct: stockPct ?? 0, pctLabel: stockPct === null ? "—" : `${stockPct}%` },
     { title: "القيود المحاسبية", count: `${entriesIn} قيد مرحّل`, sub: "راجع ميزان المراجعة للتحقق من اتزان المدين والدائن", pct: 0, pctLabel: "غير مفحوص" },
     { title: "الأطراف بلا ذمم مفتوحة", count: `${contactsSettled} / ${contactsTotal}`, sub: `نسبة الأطراف ذات الرصيد المفتوح الصفري ${collectPct === null ? "غير متاحة" : `${collectPct}%`}`, pct: collectPct ?? 0, pctLabel: collectPct === null ? "—" : `${collectPct}%` },
-    { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: `زمن قياس الاستجابة: ${latencyMs} ms`, pct: 100, pctLabel: "100%" },
+    { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: "آخر 50 إجراء؛ نسبة التغطية غير محسوبة لعدم وجود إجمالي مرجعي", pct: 0, pctLabel: "—" },
   ];
   const displayCards = busy || loadError
     ? cards.map((card) => ({ ...card, count: busy ? "جارٍ القياس" : "غير متاح", sub: busy ? "يتم تحميل البيانات" : "تعذر تحميل البيانات", pct: 0, pctLabel: "—" }))
