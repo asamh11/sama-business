@@ -26,7 +26,10 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const loadRequestRef = useRef(0);
+  const lastOrgRef = useRef(orgId);
+  const lastBranchRef = useRef(selectedBranchId);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [stock, setStock] = useState<Record<string, string>>({});
@@ -60,16 +63,33 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   const load = useCallback(async () => {
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
+    const orgChanged = lastOrgRef.current !== orgId;
+    const branchChanged = lastBranchRef.current !== selectedBranchId;
+    lastOrgRef.current = orgId;
+    lastBranchRef.current = selectedBranchId;
+    if (orgChanged) setProducts([]);
+    if (orgChanged || branchChanged) { setStock({}); setUnassignedStock({}); }
+    setLoadError(null);
     setBusy(true);
     const pRes = await supabase.from("v_products_safe").select("*").eq("org_id", orgId).order("name");
     if (requestId !== loadRequestRef.current) return;
-    if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
+    if (pRes.error) {
+      setLoadError(`تعذر تحميل المنتجات: ${pRes.error.message}`);
+      notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
+      setProducts([]); setStock({}); setUnassignedStock({}); setBusy(false);
+      return;
+    }
     setProducts((pRes.data as Product[]) ?? []);
     const sRes = await supabase.from("v_stock_on_hand_by_branch")
       .select("branch_id,product_id,qty_milli")
       .eq("org_id", orgId);
     if (requestId !== loadRequestRef.current) return;
-    if (sRes.error) notifyRef.current("err", `تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
+    if (sRes.error) {
+      setLoadError(`تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
+      notifyRef.current("err", `تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
+      setStock({}); setUnassignedStock({}); setBusy(false);
+      return;
+    }
     const sm: Record<string, string> = {};
     const um: Record<string, string> = {};
     for (const row of (sRes.data as Array<{ branch_id: string | null; product_id: string; qty_milli: string }> | null) ?? []) {
@@ -353,7 +373,8 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> تحديث
         </button>
       </div>
-      {canEdit && (
+      {loadError && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700">{loadError}. لن تُعرض الأرصدة على أنها صفر حتى ينجح التحميل.</p>}
+      {canEdit && !loadError && (
         <form onSubmit={addProduct} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm">{editingProductId ? "تعديل بيانات المنتج" : "إضافة منتج جديد"}</h3>
@@ -376,7 +397,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           </div>
         </form>
       )}
-      {canEdit && (
+      {canEdit && !loadError && (
         <form onSubmit={submitInventoryAdjustment} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <h3 className="font-bold text-sm">تسوية المخزون — زيادة أو نقص</h3>
           <p className="text-[11px] text-slate-400">تُسجّل كل تسوية كحركة جديدة غير قابلة للمحو، وتُرحّل قيمة التسوية إلى قيد متوازن تلقائياً. النقص يُقيّم بمتوسط تكلفة الفرع، ولا يسمح النظام برصيد سالب.</p>
@@ -397,7 +418,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           {!selectedBranchId && <p className="text-[11px] text-amber-300">اختر فرعاً أولاً لتفعيل تسوية المخزون.</p>}
         </form>
       )}
-      {canEdit && (
+      {canEdit && !loadError && (
         <form onSubmit={submitInventoryTransfer} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div>
             <h3 className="font-bold text-sm">تحويل مخزون بين الفروع</h3>
@@ -439,8 +460,8 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
                   <td className="py-2 font-mono">{p.sku}</td><td className="py-2 font-medium">{p.name}</td>
                   <td className="py-2 text-end font-semibold">{formatMinor(p.price_minor, d)} {p.currency}</td>
                   <td className="py-2 text-end">{formatMinor(p.cost_minor, d)}</td>
-                  <td className="py-2 text-end font-bold">{p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
-                  <td className="py-2 text-end">{p.track_stock ? `${fmtQty(unassignedStock[p.id] ?? "0")} ${p.unit}` : "—"}</td>
+                  <td className="py-2 text-end font-bold">{busy ? "جارٍ التحميل..." : p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
+                  <td className="py-2 text-end">{busy ? "جارٍ التحميل..." : p.track_stock ? `${fmtQty(unassignedStock[p.id] ?? "0")} ${p.unit}` : "—"}</td>
                   {canEdit && <td className="py-2 text-end"><button type="button" onClick={() => beginEditProduct(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-sky-300"><Pencil className="w-3 h-3" /> تعديل</button></td>}
                 </tr>
               );
@@ -448,7 +469,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
           </tbody>
         </table>
         {branches.length > 1 && !selectedBranchId && <p className="text-xs text-amber-700 py-2">اختر الفرع لعرض رصيده المستقل. لا يتم جمع أرصدة الفروع في رقم واحد حتى لا تختلط الكميات المتاحة للبيع.</p>}
-        {list.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد أصناف بعد — أضف أول صنف ثم أدخل كميته من «المشتريات».</p>}
+        {!busy && !loadError && list.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد أصناف بعد — أضف أول صنف ثم أدخل كميته من «المشتريات».</p>}
       </div>
     </div>
   );
