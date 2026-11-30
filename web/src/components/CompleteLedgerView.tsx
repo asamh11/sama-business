@@ -14,6 +14,7 @@ const ZERO = BigInt(0);
 
 export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props) {
   const loadRequestRef = useRef(0);
+  const lastOrgRef = useRef(orgId);
   const [curr, setCurr] = useState(defaultCurrency || "USD");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -39,6 +40,11 @@ export function CompleteLedgerView({ orgId, defaultCurrency, currencies }: Props
   const loadAll = useCallback(async () => {
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
+    if (lastOrgRef.current !== orgId) {
+      lastOrgRef.current = orgId;
+      setTotalEntries(0); setTotalLines(0); setSummaryRows([]);
+      setPageTotal(0); setTotalPages(1); setItems([]);
+    }
     setBusy(true);
     setLoadError(null);
     const [sumRes, pageRes] = await Promise.all([
