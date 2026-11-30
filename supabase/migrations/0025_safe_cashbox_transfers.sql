@@ -411,7 +411,7 @@ grant execute on function public.transfer_cashbox_balance(uuid,uuid,uuid,text,da
 
 comment on function public.post_journal_entry(uuid,uuid,date,text,text,jsonb) is
   'Canonical balanced journal posting primitive. Locks affected account rows in deterministic order to serialize concurrent ledger postings.';
-comment on function public.reverse_journal_entry(uuid,text,text) is
+comment on function public.reverse_journal_entry(uuid,text,text,date) is
   'Reverses an immutable journal entry after locking its affected accounts in deterministic order.';
 comment on function public.transfer_cashbox_balance(uuid,uuid,uuid,text,date,text,text) is
   'Idempotent same-branch cashbox transfer. Verifies source asset balance under account locks and posts a balanced asset-to-asset journal entry without P&L impact.';
