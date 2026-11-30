@@ -63,8 +63,8 @@ type JournalLine = {
   entry_id: string;
   account_id: string;
   currency: string;
-  debit: number | string;
-  credit: number | string;
+  debit: string;
+  credit: string;
 };
 type AuditLog = { id: number; action: string; entity: string; at: string };
 type DraftLine = { account_id: string; currency: string; debit: string; credit: string };
@@ -232,14 +232,9 @@ export default function HomePage() {
       supabase.from("organization_currencies").select("currency_code,enabled,is_default").eq("org_id", orgId).eq("enabled", true),
     ]);
     if (requestId !== orgLoadRequestRef.current) return;
-    // احتياط: إن لم يُطبَّق 0004 بعد، نعود للتحميل القديم (محدود بـ 1000 سطر وينبّه التنبيه).
-    let lineRows = lRes.data;
-    let lineErr = lRes.error;
-    if (lineErr) {
-      const old = await supabase.from("journal_lines").select("*").eq("org_id", orgId);
-      lineRows = old.data;
-      lineErr = old.error;
-    }
+    // لا نعود إلى journal_lines الخام: BIGINT قد يتحول إلى Number ويفقد الدقة.
+    const lineRows = lRes.data;
+    const lineErr = lRes.error;
     if (requestId !== orgLoadRequestRef.current) return;
     const currencyTableMissing = Boolean(
       curRes.error &&
