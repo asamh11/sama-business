@@ -102,6 +102,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
   const productsRef = useRef<ProductRow[]>(products);
   productsRef.current = products;
+  const loadRequestRef = useRef(0);
 
   const canOperate = role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false;
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
@@ -121,9 +122,11 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   const loadProducts = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     const pRes = await supabase.from("products")
       .select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock")
       .eq("org_id", orgId);
+    if (requestId !== loadRequestRef.current) return;
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as ProductRow[]) ?? []);
 
@@ -136,6 +139,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
       .select("product_id,qty_milli")
       .eq("org_id", orgId)
       .eq("branch_id", selectedBranchId);
+    if (requestId !== loadRequestRef.current) return;
     if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
     for (const row of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
@@ -144,7 +148,10 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
     setStockMap(sm);
   }, [orgId, selectedBranchId]);
 
-  useEffect(() => { void loadProducts(); }, [loadProducts]);
+  useEffect(() => {
+    void loadProducts();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadProducts]);
 
   const speakAr = useCallback((text: string) => {
     if (!voiceMode || typeof window === "undefined" || !("speechSynthesis" in window)) return;
