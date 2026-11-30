@@ -20,6 +20,12 @@ export function parseMinor(input: string, decimals: number): bigint {
 }
 
 export function formatMinor(minor: bigint | number | string, decimals: number): string {
+  if (!Number.isSafeInteger(decimals) || decimals < 0 || decimals > 18) {
+    throw new Error("إعداد عدد الخانات العشرية للعملة غير صالح");
+  }
+  if (typeof minor === "number" && !Number.isSafeInteger(minor)) {
+    throw new Error("قيمة مالية رقمية تجاوزت الدقة الآمنة؛ استخدم نصاً عشرياً دقيقاً أو BigInt");
+  }
   const val = typeof minor === "bigint" ? minor : BigInt(minor || 0);
   const neg = val < 0n;
   const abs = (neg ? -val : val).toString();
