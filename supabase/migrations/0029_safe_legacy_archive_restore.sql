@@ -36,6 +36,7 @@ declare
   v_org_count integer;
   v_user_id uuid;
   v_org_id uuid;
+  v_default_branch uuid;
   v_base_currency text;
   v_table_name text;
   v_backup_name text;
@@ -543,22 +544,21 @@ begin
     end loop;
 
     if not v_cash_started then
-      select b.id, b.name into v_org_id, v_branch_name
+      select b.id, b.name into v_default_branch, v_branch_name
       from sama_pre_reset_20261128.branches b
       where b.org_id = v_org_id
       order by (b.name = 'الفرع الرئيسي') desc, b.id
       limit 1;
 
-      -- Restore the loop key after selecting a branch.
       if v_branch_name is null then
         raise exception 'Legacy cash account has no branch to attach a default cashbox to';
       end if;
 
       insert into pg_temp.legacy_restore_cash_map(org_id, branch_id, currency, account_id)
-      values (v_org_id, v_org_id, v_base_currency, v_old_cash_account);
+      values (v_org_id, v_default_branch, v_base_currency, v_old_cash_account);
 
       insert into public.cashboxes(org_id, branch_id, name, currency, account_id)
-      values (v_org_id, v_org_id, 'الصندوق الرئيسي', v_base_currency, v_old_cash_account);
+      values (v_org_id, v_default_branch, 'الصندوق الرئيسي', v_base_currency, v_old_cash_account);
       v_cashboxes := v_cashboxes + 1;
     end if;
   end loop;
@@ -831,48 +831,49 @@ begin
   -- Validate the resulting GL/subledger control balances before recording
   -- success. This catches account-side or sign mistakes inside the import.
   if exists (
-    select 1
-    from (
-      select org_id, currency, 'receivable'::text as account_side,
-             sum(debit::numeric - credit::numeric) as ledger_balance
-      from public.journal_lines
-      group by org_id, currency, account_side
-    ) gl
-    join (
-      select org_id, currency, 'receivable'::text as account_side,
+    with gl as (
+      select l.org_id, l.currency,
+             sum(l.debit::numeric - l.credit::numeric) as ledger_balance
+      from public.journal_lines l
+      join public.org_settings s
+        on s.org_id = l.org_id and s.receivable_account_id = l.account_id
+      where l.org_id in (select id from sama_pre_reset_20261128.organizations)
+      group by l.org_id, l.currency
+    ),
+    sl as (
+      select org_id, currency,
              sum(direction::numeric * amount_minor) as subledger_balance
       from public.contact_transactions
       where account_side = 'receivable'
+        and org_id in (select id from sama_pre_reset_20261128.organizations)
       group by org_id, currency
-    ) sl using (org_id, currency, account_side)
-    join public.org_settings s on s.org_id = gl.org_id
-    where exists (
-      select 1 from public.journal_lines l
-      where l.org_id = gl.org_id and l.currency = gl.currency
-        and l.account_id = s.receivable_account_id
     )
-      and gl.ledger_balance <> sl.subledger_balance
+    select 1 from gl full join sl using (org_id, currency)
+    where coalesce(gl.ledger_balance, 0) <> coalesce(sl.subledger_balance, 0)
   ) then
     raise exception 'Restored receivable subledger does not reconcile to its control account';
   end if;
 
   if exists (
-    select 1
-    from (
+    with gl as (
       select l.org_id, l.currency,
              sum(l.credit::numeric - l.debit::numeric) as ledger_balance
       from public.journal_lines l
-      join public.org_settings s on s.org_id = l.org_id and s.payable_account_id = l.account_id
+      join public.org_settings s
+        on s.org_id = l.org_id and s.payable_account_id = l.account_id
+      where l.org_id in (select id from sama_pre_reset_20261128.organizations)
       group by l.org_id, l.currency
-    ) gl
-    join (
+    ),
+    sl as (
       select org_id, currency,
              sum(direction::numeric * amount_minor) as subledger_balance
       from public.contact_transactions
       where account_side = 'payable'
+        and org_id in (select id from sama_pre_reset_20261128.organizations)
       group by org_id, currency
-    ) sl using (org_id, currency)
-    where gl.ledger_balance <> sl.subledger_balance
+    )
+    select 1 from gl full join sl using (org_id, currency)
+    where coalesce(gl.ledger_balance, 0) <> coalesce(sl.subledger_balance, 0)
   ) then
     raise exception 'Restored payable subledger does not reconcile to its control account';
   end if;
