@@ -331,6 +331,17 @@ begin
 
   if exists (
     select 1
+    from sama_pre_reset_20261128.journal_entries child
+    join sama_pre_reset_20261128.journal_entries parent
+      on parent.id = child.reverses_entry_id and parent.org_id = child.org_id
+    where child.reverses_entry_id is not null
+      and parent.reverses_entry_id is not null
+  ) then
+    raise exception 'Nested legacy reversal chains are not supported by this restore path';
+  end if;
+
+  if exists (
+    select 1
     from sama_pre_reset_20261128.journal_lines l
     left join sama_pre_reset_20261128.journal_entries e
       on e.id = l.entry_id and e.org_id = l.org_id
@@ -692,8 +703,19 @@ begin
   )
   select
     id, org_id, branch_id, entry_date, memo, idempotency_key,
+    null, created_by, coalesce(created_at, now()), request_hash
+  from sama_pre_reset_20261128.journal_entries
+  where reverses_entry_id is null;
+
+  insert into public.journal_entries(
+    id, org_id, branch_id, entry_date, memo, idempotency_key,
+    reverses_entry_id, created_by, created_at, request_hash
+  )
+  select
+    id, org_id, branch_id, entry_date, memo, idempotency_key,
     reverses_entry_id, created_by, coalesce(created_at, now()), request_hash
-  from sama_pre_reset_20261128.journal_entries;
+  from sama_pre_reset_20261128.journal_entries
+  where reverses_entry_id is not null;
   get diagnostics v_imported_entries = row_count;
 
   insert into public.journal_lines(org_id, entry_id, account_id, currency, debit, credit)
