@@ -1,0 +1,294 @@
+/* Sama Business — Calm Royal Experience
+   Presentation-only layer: no accounting, data, auth, or navigation behavior changes. */
+
+:root {
+  --sama-calm-ink: #20334f;
+  --sama-calm-muted: #71819a;
+  --sama-calm-blue: #3974d8;
+  --sama-calm-blue-soft: #edf4ff;
+  --sama-calm-mint: #e9f8f2;
+  --sama-calm-gold: #e4c78c;
+  --sama-calm-line: #e7edf5;
+  --sama-calm-shadow: 0 14px 34px -24px rgba(28, 57, 98, .30);
+}
+
+/* A softer canvas keeps the information first and the decoration second. */
+.sama-app-shell {
+  color: var(--sama-calm-ink);
+  isolation: isolate;
+}
+
+.sama-app-shell .sama-clean-topbar.sama-royal-header {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(120, 177, 255, .22), transparent 34%),
+    linear-gradient(128deg, #172b49 0%, #203f68 58%, #315c83 100%) !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 22px !important;
+  box-shadow: 0 18px 38px -25px rgba(22, 43, 73, .72), inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+.sama-app-shell .sama-clean-topbar h1 {
+  letter-spacing: -.025em;
+}
+
+.sama-app-shell .sama-royal-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.15);
+  background:
+    radial-gradient(circle at 88% 10%, rgba(112, 166, 255, .22), transparent 30%),
+    radial-gradient(circle at 7% 100%, rgba(221, 193, 128, .15), transparent 34%),
+    linear-gradient(132deg, #172b49 0%, #234875 62%, #2f6790 100%) !important;
+  border-radius: 23px !important;
+  box-shadow: 0 20px 42px -26px rgba(21, 48, 83, .72), inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+.sama-app-shell .sama-royal-hero::before {
+  content: "";
+  position: absolute;
+  inset: auto -12% -70% 48%;
+  height: 190px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.055);
+  filter: blur(2px);
+  pointer-events: none;
+}
+
+.sama-app-shell .sama-royal-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Navigation: one clear icon above each label on desktop and tablet too. */
+.sama-app-shell .sama-main-nav {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  align-items: stretch;
+  gap: .65rem;
+  padding: .7rem;
+  border: 1px solid rgba(225, 233, 244, .95);
+  border-radius: 21px;
+  background: rgba(255,255,255,.88);
+  box-shadow: 0 13px 34px -27px rgba(33, 66, 110, .42);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item {
+  position: relative;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: .48rem !important;
+  min-width: 0;
+  min-height: 88px !important;
+  max-height: none !important;
+  height: auto !important;
+  padding: .72rem .45rem !important;
+  border: 1px solid #e8eef6 !important;
+  border-radius: 16px !important;
+  background: linear-gradient(155deg, #fff 0%, #f8faff 100%) !important;
+  color: #52637c !important;
+  text-align: center;
+  white-space: normal;
+  box-shadow: 0 5px 14px -13px rgba(39, 73, 118, .55), inset 0 1px 0 rgba(255,255,255,.95);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease;
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-icon-tile {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 40px !important;
+  height: 40px !important;
+  flex: 0 0 40px !important;
+  margin: 0 auto;
+  border-radius: 14px !important;
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item > span:nth-child(2) {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item > span:nth-child(3) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item:hover {
+  transform: translateY(-2px);
+  border-color: #c9daf4 !important;
+  background: linear-gradient(150deg, #fff 0%, #f0f6ff 100%) !important;
+  box-shadow: 0 12px 22px -17px rgba(49, 104, 186, .48), inset 0 1px 0 #fff;
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item.is-active {
+  border-color: #8fb7ee !important;
+  background: linear-gradient(150deg, #f3f8ff 0%, #e8f1ff 100%) !important;
+  color: #1e58a8 !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.82), 0 9px 20px -17px rgba(44, 104, 190, .65);
+}
+
+.sama-app-shell .sama-main-nav .sama-nav-item:focus-visible {
+  outline: 3px solid rgba(57, 116, 216, .34);
+  outline-offset: 3px;
+}
+
+/* Clean, calm surfaces make daily work easier to scan. */
+.sama-app-shell .sama-kpi-card {
+  border: 1px solid #e7edf5 !important;
+  border-radius: 19px !important;
+  background: linear-gradient(155deg, #fff 0%, #fbfcff 100%) !important;
+  box-shadow: 0 10px 24px -22px rgba(30, 60, 100, .48), inset 0 1px 0 rgba(255,255,255,.95) !important;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+
+.sama-app-shell .sama-kpi-card:focus-visible,
+.sama-app-shell .sama-quick-primary:focus-visible,
+.sama-app-shell .sama-quick-soft:focus-visible {
+  outline: 3px solid rgba(57, 116, 216, .28);
+  outline-offset: 3px;
+}
+
+.sama-app-shell .sama-kpi-card:hover {
+  transform: translateY(-1px);
+  border-color: #d3e1f4 !important;
+  box-shadow: 0 14px 28px -23px rgba(35, 83, 148, .48), inset 0 1px 0 #fff !important;
+}
+
+.sama-app-shell .sama-quick-primary,
+.sama-app-shell .sama-quick-soft {
+  min-height: 46px;
+  border-radius: 14px !important;
+  font-weight: 750;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+
+.sama-app-shell .sama-quick-primary {
+  background: linear-gradient(135deg, #3974d8 0%, #285cba 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 4px 0 #1d4c9a, 0 10px 18px -13px rgba(40, 92, 186, .8) !important;
+}
+
+.sama-app-shell .sama-quick-soft {
+  background: linear-gradient(145deg, #fff 0%, #f5f8fd 100%) !important;
+  border: 1px solid #e5ecf5 !important;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 0 rgba(58, 83, 119, .08), 0 9px 16px -16px rgba(40, 65, 103, .5) !important;
+}
+
+.sama-app-shell .sama-quick-primary:active,
+.sama-app-shell .sama-quick-soft:active {
+  transform: translateY(2px);
+}
+
+.sama-app-shell input,
+.sama-app-shell select,
+.sama-app-shell textarea {
+  min-height: 42px;
+  border-radius: 12px !important;
+  border-color: #dce5f0 !important;
+  background: #fbfcff !important;
+}
+
+.sama-app-shell input:focus,
+.sama-app-shell select:focus,
+.sama-app-shell textarea:focus {
+  border-color: #6f9fe6 !important;
+  box-shadow: 0 0 0 3px rgba(57, 116, 216, .13) !important;
+}
+
+/* Tablet: roomy four-column navigation. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .sama-app-shell .sama-main-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Phone: retain the familiar fixed bottom bar and make every icon/label legible. */
+@media (max-width: 640px) {
+  body {
+    padding-bottom: max(94px, calc(78px + env(safe-area-inset-bottom))) !important;
+  }
+
+  .sama-app-shell .sama-main-nav {
+    display: flex !important;
+    flex-flow: row nowrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: .38rem !important;
+    height: calc(76px + env(safe-area-inset-bottom)) !important;
+    min-height: 76px !important;
+    max-height: 88px !important;
+    padding: 7px 9px calc(7px + env(safe-area-inset-bottom)) !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    border-radius: 18px 18px 0 0 !important;
+    background: rgba(255,255,255,.97) !important;
+    box-shadow: 0 -12px 30px -20px rgba(24, 53, 91, .26) !important;
+    scrollbar-width: none;
+  }
+
+  .sama-app-shell .sama-main-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sama-app-shell .sama-main-nav .sama-nav-item {
+    flex: 0 0 74px !important;
+    width: 74px !important;
+    min-width: 74px !important;
+    max-width: 82px !important;
+    height: 62px !important;
+    min-height: 62px !important;
+    max-height: 62px !important;
+    padding: 5px 3px !important;
+    gap: 4px !important;
+    border-radius: 13px !important;
+  }
+
+  .sama-app-shell .sama-main-nav .sama-nav-icon-tile {
+    width: 31px !important;
+    height: 31px !important;
+    flex-basis: 31px !important;
+    border-radius: 11px !important;
+  }
+
+  .sama-app-shell .sama-main-nav .sama-nav-item > span:nth-child(2) {
+    font-size: 10px;
+    line-height: 1.15;
+  }
+
+  .sama-app-shell .sama-main-nav .sama-nav-item:hover {
+    transform: none;
+  }
+
+  .sama-app-shell {
+    padding-bottom: max(100px, calc(84px + env(safe-area-inset-bottom))) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sama-app-shell .sama-main-nav .sama-nav-item,
+  .sama-app-shell .sama-kpi-card,
+  .sama-app-shell .sama-quick-primary,
+  .sama-app-shell .sama-quick-soft {
+    transition: none !important;
+  }
+
+  .sama-app-shell .sama-main-nav .sama-nav-item:hover,
+  .sama-app-shell .sama-kpi-card:hover {
+    transform: none !important;
+  }
+}
