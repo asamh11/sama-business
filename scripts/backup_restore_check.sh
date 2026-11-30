@@ -102,24 +102,32 @@ hash_expr() {
 }
 
 CHECK_SQL="select
-  (select count(*)::text from auth.users) || '|' ||
-  $(hash_expr auth.users) || '|' ||
-  (select count(*)::text from auth.identities) || '|' ||
-  $(hash_expr auth.identities) || '|' ||
-  (select count(*)::text from public.organizations) || '|' ||
-  $(hash_expr public.organizations) || '|' ||
-  (select count(*)::text from public.accounts) || '|' ||
-  $(hash_expr public.accounts) || '|' ||
-  (select count(*)::text from public.journal_entries) || '|' ||
-  $(hash_expr public.journal_entries) || '|' ||
+  (select count(*)::text from auth.users) || '|' || $(hash_expr auth.users) || '|' ||
+  (select count(*)::text from auth.identities) || '|' || $(hash_expr auth.identities) || '|' ||
+  (select count(*)::text from public.currencies) || '|' || $(hash_expr public.currencies) || '|' ||
+  (select count(*)::text from public.organizations) || '|' || $(hash_expr public.organizations) || '|' ||
+  (select count(*)::text from public.branches) || '|' || $(hash_expr public.branches) || '|' ||
+  (select count(*)::text from public.memberships) || '|' || $(hash_expr public.memberships) || '|' ||
+  (select count(*)::text from public.accounts) || '|' || $(hash_expr public.accounts) || '|' ||
+  (select count(*)::text from public.cashboxes) || '|' || $(hash_expr public.cashboxes) || '|' ||
+  (select count(*)::text from public.journal_entries) || '|' || $(hash_expr public.journal_entries) || '|' ||
   (select count(*)::text from public.journal_lines) || '|' ||
   coalesce((select sum(debit)::text from public.journal_lines), '0') || '|' ||
-  coalesce((select sum(credit)::text from public.journal_lines), '0') || '|' ||
-  $(hash_expr public.journal_lines) || '|' ||
-  (select count(*)::text from public.invoices) || '|' ||
-  $(hash_expr public.invoices) || '|' ||
-  (select count(*)::text from public.stock_movements) || '|' ||
-  $(hash_expr public.stock_movements)"
+  coalesce((select sum(credit)::text from public.journal_lines), '0') || '|' || $(hash_expr public.journal_lines) || '|' ||
+  (select count(*)::text from public.audit_logs) || '|' || $(hash_expr public.audit_logs) || '|' ||
+  (select count(*)::text from public.plans) || '|' || $(hash_expr public.plans) || '|' ||
+  (select count(*)::text from public.subscriptions) || '|' || $(hash_expr public.subscriptions) || '|' ||
+  (select count(*)::text from public.activation_codes) || '|' || $(hash_expr public.activation_codes) || '|' ||
+  (select count(*)::text from public.organization_currencies) || '|' || $(hash_expr public.organization_currencies) || '|' ||
+  (select count(*)::text from public.org_settings) || '|' || $(hash_expr public.org_settings) || '|' ||
+  (select count(*)::text from public.products) || '|' || $(hash_expr public.products) || '|' ||
+  (select count(*)::text from public.invoices) || '|' || $(hash_expr public.invoices) || '|' ||
+  (select count(*)::text from public.invoice_lines) || '|' || $(hash_expr public.invoice_lines) || '|' ||
+  (select count(*)::text from public.stock_movements) || '|' || $(hash_expr public.stock_movements) || '|' ||
+  (select count(*)::text from public.contacts) || '|' || $(hash_expr public.contacts) || '|' ||
+  (select count(*)::text from public.contact_transactions) || '|' || $(hash_expr public.contact_transactions) || '|' ||
+  (select count(*)::text from public.contact_allocations) || '|' || $(hash_expr public.contact_allocations) || '|' ||
+  (select count(*)::text from public.inventory_transfers) || '|' || $(hash_expr public.inventory_transfers)"
 
 SOURCE_SIGNATURE="$(psql "$SOURCE_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c "$CHECK_SQL")"
 RESTORE_SIGNATURE="$(psql "$RESTORE_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c "$CHECK_SQL")"
