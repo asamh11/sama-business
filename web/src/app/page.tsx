@@ -102,6 +102,7 @@ const todayISO = () => {
 export default function HomePage() {
   const orgLoadRequestRef = useRef(0);
   const baseLoadRequestRef = useRef(0);
+  const orgDataContextRef = useRef("");
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
@@ -186,6 +187,15 @@ export default function HomePage() {
 
   const notify = (type: "ok" | "err", text: string) => setMsg({ type, text });
 
+  function switchOrganization(nextOrgId: string) {
+    orgLoadRequestRef.current += 1;
+    orgDataContextRef.current = nextOrgId;
+    setBranches([]); setAccounts([]); setCashboxes([]); setEntries([]); setLines([]); setAudits([]);
+    setRole(null); setIsOwner(false); setOwnerRows([]); setConfirmReq(null);
+    setSection("home");
+    setActiveOrgId(nextOrgId);
+  }
+
   const loadBase = useCallback(async () => {
     const requestId = ++baseLoadRequestRef.current;
     const [currRes, orgRes] = await Promise.all([
@@ -221,6 +231,11 @@ export default function HomePage() {
   const loadOrgData = useCallback(async (orgId: string) => {
     if (!orgId) return;
     const requestId = ++orgLoadRequestRef.current;
+    if (orgDataContextRef.current !== orgId) {
+      orgDataContextRef.current = orgId;
+      setBranches([]); setAccounts([]); setCashboxes([]); setEntries([]); setLines([]); setAudits([]);
+      setRole(null); setOwnerRows([]);
+    }
     setBusy(true);
     const [bRes, aRes, cRes, eRes, lRes, auRes, curRes] = await Promise.all([
       supabase.from("branches").select("*").eq("org_id", orgId).order("name"),
@@ -531,7 +546,7 @@ export default function HomePage() {
     setNewOrgName("");
     notify("ok", "تم إنشاء الشركة بنجاح");
     await loadBase();
-    if (typeof data === "string") setActiveOrgId(data);
+    if (typeof data === "string") switchOrganization(data);
   }
 
   async function handleAddBranch(e: React.FormEvent) {
@@ -972,7 +987,7 @@ export default function HomePage() {
           {orgs.length > 0 && (
             <select
               value={activeOrgId}
-              onChange={(e) => setActiveOrgId(e.target.value)}
+              onChange={(e) => switchOrganization(e.target.value)}
               className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm"
             >
               {orgs.map((o) => (
