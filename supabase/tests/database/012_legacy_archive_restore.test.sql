@@ -104,6 +104,28 @@ create table sama_pre_reset_20261128.platform_owners (
   created_at timestamptz not null
 );
 
+create table sama_pre_reset_20261128.currencies (
+  code text primary key,
+  decimals smallint not null
+);
+create table sama_pre_reset_20261128.ai_usage_logs (
+  id bigint primary key,
+  org_id uuid not null,
+  user_id uuid not null,
+  mode text not null,
+  model text not null,
+  status text not null,
+  created_at timestamptz not null
+);
+create table sama_pre_reset_20261128.cashboxes (id uuid);
+create table sama_pre_reset_20261128.products (id uuid);
+create table sama_pre_reset_20261128.invoices (id uuid);
+create table sama_pre_reset_20261128.invoice_lines (id bigint);
+create table sama_pre_reset_20261128.stock_movements (id bigint);
+create table sama_pre_reset_20261128.contact_transactions (id uuid);
+create table sama_pre_reset_20261128.org_habits (id bigint);
+create table sama_pre_reset_20261128.redeem_attempts (id bigint);
+
 -- Two populated organizations and three historical empty signup organizations.
 insert into sama_pre_reset_20261128.organizations(id,name,base_currency,created_at) values
   ('b1000000-0000-0000-0000-000000000001','Hwawa','USD','2026-11-20T00:00:00Z'),
@@ -111,6 +133,13 @@ insert into sama_pre_reset_20261128.organizations(id,name,base_currency,created_
   ('b1000000-0000-0000-0000-000000000003','H','SYP','2026-11-22T00:00:00Z'),
   ('b1000000-0000-0000-0000-000000000004','ا','SYP','2026-11-23T00:00:00Z'),
   ('b1000000-0000-0000-0000-000000000005','ع','SYP','2026-11-24T00:00:00Z');
+
+insert into sama_pre_reset_20261128.currencies(code,decimals)
+values ('USD',2),('SYP',2),('AED',2);
+
+insert into sama_pre_reset_20261128.ai_usage_logs(id,org_id,user_id,mode,model,status,created_at)
+values (1,'b1000000-0000-0000-0000-000000000001',
+  'ca000000-0000-0000-0000-000000000001','command','gemini-test','ok','2026-11-28T10:00:00Z');
 
 insert into sama_pre_reset_20261128.memberships(org_id,user_id) values
   ('b1000000-0000-0000-0000-000000000001','ca000000-0000-0000-0000-000000000001'),
@@ -224,6 +253,23 @@ values('ca000000-0000-0000-0000-000000000001','2026-11-28T00:00:00Z');
 
 select set_config('test.restore_result',private.restore_sama_pre_reset_20261128()::text,true);
 
+select set_config('request.jwt.claim.sub','ca000000-0000-0000-0000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+select set_config('request.jwt.claims',jsonb_build_object(
+  'sub','ca000000-0000-0000-0000-000000000001','role','authenticated'
+)::text,true);
+select is(
+  public.consume_ai_quota('b1000000-0000-0000-0000-000000000001','command','gemini-test')->>'allowed',
+  'true',
+  'an authorized organization member can reserve an AI request below the monthly limit'
+);
+select is(
+  (select count(*)::integer from public.ai_usage_logs
+   where org_id='b1000000-0000-0000-0000-000000000001'),
+  2,
+  'each allowed AI request is atomically recorded against the organization quota'
+);
+
 select is((current_setting('test.restore_result')::jsonb->>'status'),'restored',
   'legacy archive restoration completes as one atomic operation');
 select is((current_setting('test.restore_result')::jsonb->>'organizations')::integer,5,
@@ -274,7 +320,10 @@ select is((select count(*)::integer from (
   group by entry_id,currency
   having sum(debit)<>sum(credit)
 ) q),0,'all restored and opening journal entries balance per currency');
-select is((select count(*)::integer from private.legacy_restore_backup_manifest),15,
+select is((select count(*)::integer from public.ai_usage_logs where org_id='b1000000-0000-0000-0000-000000000001'),1,
+  'archived AI usage history is restored');
+
+select is((select count(*)::integer from private.legacy_restore_backup_manifest),16,
   'a private before-image is captured for every live table changed by the restore');
 select is((select count(*)::integer from private.legacy_restore_before_organizations),1,
   'the private organization before-image contains the pre-restore live organization');
