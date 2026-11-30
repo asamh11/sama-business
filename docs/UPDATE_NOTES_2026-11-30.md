@@ -26,7 +26,7 @@
 
 ## التحقق الآلي
 
-CI #311 — PASS:
+CI #338 — PASS:
 - Core: 18/18
 - Web: 22/22
 - TypeScript: PASS
