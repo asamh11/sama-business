@@ -25,7 +25,8 @@ begin
       and not exists (
         select 1
         from pg_catalog.pg_index idx
-        join pg_catalog.pg_am am on am.oid = idx.relam
+        join pg_catalog.pg_class idx_rel on idx_rel.oid = idx.indexrelid
+        join pg_catalog.pg_am am on am.oid = idx_rel.relam
         where idx.indrelid = c.conrelid
           and idx.indisvalid
           and idx.indisready
