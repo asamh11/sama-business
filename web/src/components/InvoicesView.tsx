@@ -34,7 +34,9 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const loadRequestRef = useRef(0);
+  const lastContextRef = useRef("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [habits, setHabits] = useState<Product[]>([]);
@@ -67,8 +69,8 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
 
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
-  const canWrite = role ? (kind === "purchase" ? ["owner", "admin", "accountant"].includes(role) : ["owner", "admin", "accountant", "cashier"].includes(role)) : false;
-  const canCfg = role ? ["owner", "admin"].includes(role) : false;
+  const canWrite = !loadError && (role ? (kind === "purchase" ? ["owner", "admin", "accountant"].includes(role) : ["owner", "admin", "accountant", "cashier"].includes(role)) : false);
+  const canCfg = !loadError && (role ? ["owner", "admin"].includes(role) : false);
 
   const stopBcCam = useCallback(() => {
     window.cancelAnimationFrame(rafRef.current);
@@ -87,6 +89,14 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
   const load = useCallback(async () => {
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
+    const contextKey = `${orgId}:${kind}:${branchId}`;
+    const contextChanged = lastContextRef.current !== contextKey;
+    lastContextRef.current = contextKey;
+    if (contextChanged) {
+      setProducts([]); setHabits([]); setTopCustomers([]); setContacts([]); setStock({}); setInvoices([]);
+      setCfg({ receivable_account_id: "", sales_account_id: "", tax_account_id: "", inventory_account_id: "", cogs_account_id: "", payable_account_id: "", input_tax_account_id: "" });
+    }
+    setLoadError(null);
     setBusy(true);
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
       supabase.from("v_products_safe").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
@@ -97,7 +107,21 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       supabase.from("v_contacts_safe").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
     if (requestId !== loadRequestRef.current) return;
-    if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
+    const failures = [
+      { name: "المنتجات", error: pRes.error },
+      { name: "رصيد المخزون", error: sRes.error },
+      { name: "الفواتير", error: iRes.error },
+      { name: "إعدادات الحسابات", error: cRes.error },
+      { name: "العملاء والموردون", error: ctRes.error },
+    ].filter((item) => item.error !== null);
+    if (failures.length > 0) {
+      const message = `تعذر تحميل بيانات الفواتير كاملة: ${failures.map((item) => `${item.name}: ${item.error?.message ?? "خطأ غير معروف"}`).join("؛ ")}`;
+      setLoadError(message);
+      setProducts([]); setHabits([]); setTopCustomers([]); setContacts([]); setStock({}); setInvoices([]);
+      setBusy(false);
+      notifyRef.current("err", message);
+      return;
+    }
     setProducts((pRes.data as Product[]) ?? []);
     const sm: Record<string, string> = {};
     for (const r of (sRes.data as Array<{ branch_id: string | null; product_id: string; qty_milli: string }> | null) ?? []) {
@@ -107,11 +131,11 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setStock(sm);
     setInvoices((iRes.data as Invoice[]) ?? []);
     setContacts((ctRes.data as ContactBrief[]) ?? []);
-    if (hRes.data) {
+    if (hRes.data && !hRes.error) {
       const hd = hRes.data as { top_products?: Product[]; top_customers?: Array<{ name: string }>; preferred_currency?: string | null };
       setHabits(hd.top_products ?? []);
       setTopCustomers((hd.top_customers ?? []).map((x) => x.name));
-    }
+    } else { setHabits([]); setTopCustomers([]); }
     if (cRes.data) {
       const d = cRes.data as Record<string, string | null>;
       setCfg({
@@ -398,6 +422,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
           <button type="button" onClick={() => void load()} className="flex items-center gap-1 px-3 py-1.5 bg-white border border-[#E4EAF2] text-[#152743] rounded-xl text-xs font-bold"><RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> تحديث</button>
         </div>
       </div>
+      {loadError && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700">{loadError}. أوقفنا إنشاء وترحيل الفواتير حتى تكتمل القراءة.</p>}
 
       {/* شريط الباركود + قراءة الفاتورة بالكاميرا داخل شاشة البيع مباشرة */}
       {canWrite && (
