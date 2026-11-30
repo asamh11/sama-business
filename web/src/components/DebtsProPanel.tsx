@@ -44,7 +44,10 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const loadRequestRef = useRef(0);
+  const statementRequestRef = useRef(0);
+  const lastOrgRef = useRef(orgId);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [summary, setSummary] = useState<AgingSum[]>([]);
   const [contacts, setContacts] = useState<DebtContact[]>([]);
@@ -61,12 +64,20 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   const [stmtContact, setStmtContact] = useState<DebtContact | null>(null);
   const [stmtRows, setStmtRows] = useState<TxRow[]>([]);
 
-  const canOperate = role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false;
+  const canOperate = !loadError && !busy && (role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false);
   const decOf = (code: string) => currencies.find((x) => x.code === code)?.decimals ?? 2;
 
   const loadDebts = useCallback(async () => {
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
+    const orgChanged = lastOrgRef.current !== orgId;
+    lastOrgRef.current = orgId;
+    if (orgChanged) {
+      setSummary([]); setContacts([]); setCashboxes([]); setPayAmounts({});
+      setStmtContact(null); setStmtRows([]);
+      statementRequestRef.current += 1;
+    }
+    setLoadError(null);
     setBusy(true);
     const [reportRes, contactRes, boxRes] = await Promise.all([
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
@@ -74,10 +85,18 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
       supabase.from("cashboxes").select("id,org_id,branch_id,name,currency").eq("org_id", orgId).order("name"),
     ]);
     if (requestId !== loadRequestRef.current) return;
+    const failures = [
+      ["دفتر الأطراف", reportRes.error], ["العملاء والموردون", contactRes.error], ["الصناديق", boxRes.error],
+    ].filter((item) => item[1] !== null);
+    if (failures.length) {
+      const message = `تعذر تحميل بيانات الديون كاملة: ${failures.map(([name, error]) => `${name}: ${(error as { message?: string } | null)?.message ?? "خطأ غير معروف"}`).join("؛ ")}`;
+      setLoadError(message);
+      setSummary([]); setContacts([]); setCashboxes([]);
+      setBusy(false);
+      notifyRef.current("err", message);
+      return;
+    }
     setBusy(false);
-    if (reportRes.error) return notifyRef.current("err", `تعذر تحميل دفتر الأطراف: ${reportRes.error.message}`);
-    if (contactRes.error) return notifyRef.current("err", `تعذر تحميل العملاء والموردين: ${contactRes.error.message}`);
-    if (boxRes.error) return notifyRef.current("err", `تعذر تحميل الصناديق: ${boxRes.error.message}`);
 
     const report = reportRes.data as { summary?: AgingSum[]; contacts?: DebtContact[] } | null;
     const masters = (contactRes.data ?? []) as ContactMaster[];
@@ -104,7 +123,10 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
 
   useEffect(() => {
     void loadDebts();
-    return () => { loadRequestRef.current += 1; };
+    return () => {
+      loadRequestRef.current += 1;
+      statementRequestRef.current += 1;
+    };
   }, [loadDebts]);
   useEffect(() => {
     if (currencies.length && !currencies.some((x) => x.code === curr)) setCurr(currencies[0].code);
@@ -192,11 +214,17 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
   }
 
   async function openStatement(contact: DebtContact) {
+    const requestId = ++statementRequestRef.current;
     setStmtContact(contact);
+    setStmtRows([]);
     const { data, error } = await supabase.rpc("get_contact_statement", {
       p_org: orgId, p_contact: contact.id, p_side: contact.account_side, p_currency: contact.currency,
     });
-    if (error) return notify("err", `تعذر تحميل كشف الحساب: ${error.message}`);
+    if (requestId !== statementRequestRef.current) return;
+    if (error) {
+      setStmtContact(null);
+      return notifyRef.current("err", `تعذر تحميل كشف الحساب: ${error.message}`);
+    }
     setStmtRows((data as TxRow[]) ?? []);
   }
 
@@ -204,8 +232,10 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
     const amount = `${formatMinor(contact.balance_minor, decOf(contact.currency))} ${contact.currency}`;
     const dueText = contact.due_date ? ` (الاستحقاق: ${contact.due_date})` : "";
     const message = `السلام عليكم ${contact.name}، تذكير بالرصيد المستحق ${amount}${dueText}. شكراً لتعاملكم.`;
-    if (navigator.clipboard) void navigator.clipboard.writeText(message);
-    notify("ok", "تم نسخ رسالة التذكير.");
+    if (!navigator.clipboard?.writeText) return notifyRef.current("err", "ميزة النسخ غير متاحة في هذا المتصفح.");
+    void navigator.clipboard.writeText(message)
+      .then(() => notifyRef.current("ok", "تم نسخ رسالة التذكير."))
+      .catch(() => notifyRef.current("err", "تعذر نسخ الرسالة؛ انسخها يدوياً."));
   }
 
   const shown = filterOnlyDebt ? contacts.filter((x) => BigInt(x.balance_minor) > ZERO) : contacts;
@@ -228,6 +258,8 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
           <button type="button" onClick={() => void loadDebts()} className="px-3 py-1.5 bg-slate-800 rounded-xl text-xs inline-flex items-center gap-1"><RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> تحديث</button>
         </div>
       </div>
+
+      {loadError && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700">{loadError}. أوقفنا عمليات القبض والدفع حتى تكتمل القراءة.</p>}
 
       {summary.map((row) => {
         const decimals = decOf(row.currency);
@@ -325,7 +357,7 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm flex items-center gap-1.5"><Clock className="w-4 h-4" /> كشف حساب: {stmtContact.name}</h3>
-            <button type="button" onClick={() => setStmtContact(null)} className="p-2 bg-slate-800 rounded-lg" aria-label="إغلاق كشف الحساب"><X className="w-4 h-4" /></button>
+            <button type="button" onClick={() => { statementRequestRef.current += 1; setStmtContact(null); setStmtRows([]); }} className="p-2 bg-slate-800 rounded-lg" aria-label="إغلاق كشف الحساب"><X className="w-4 h-4" /></button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-xs">
