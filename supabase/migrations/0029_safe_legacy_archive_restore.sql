@@ -35,6 +35,9 @@ declare
   v_saved_hash text;
   v_org_count integer;
   v_user_id uuid;
+  v_previous_sub text;
+  v_previous_role text;
+  v_previous_claims text;
   v_org_id uuid;
   v_default_branch uuid;
   v_base_currency text;
@@ -72,6 +75,10 @@ declare
   v_activation_codes integer := 0;
   v_bootstrapped integer := 0;
 begin
+  v_previous_sub := current_setting('request.jwt.claim.sub', true);
+  v_previous_role := current_setting('request.jwt.claim.role', true);
+  v_previous_claims := current_setting('request.jwt.claims', true);
+
   perform pg_advisory_xact_lock(
     hashtextextended('sama-legacy-archive-restore-20261128', 0)
   );
@@ -581,6 +588,7 @@ begin
   loop
     perform set_config('request.jwt.claim.sub', v_user_id::text, true);
     perform set_config('request.jwt.claim.role', 'authenticated', true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_user_id, 'role', 'authenticated')::text, true);
     perform public.auto_bootstrap_org(v_org_id);
     v_bootstrapped := v_bootstrapped + 1;
   end loop;
@@ -877,6 +885,11 @@ begin
   ) then
     raise exception 'Restored payable subledger does not reconcile to its control account';
   end if;
+
+  -- Do not leak the bootstrap impersonation into the caller's remaining SQL session.
+  perform set_config('request.jwt.claim.sub', coalesce(v_previous_sub, ''), true);
+  perform set_config('request.jwt.claim.role', coalesce(v_previous_role, ''), true);
+  perform set_config('request.jwt.claims', coalesce(v_previous_claims, ''), true);
 
   insert into private.legacy_restore_runs(source_schema, source_hash, organization_count)
   values (v_source_schema, v_source_hash, v_org_count);
