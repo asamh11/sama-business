@@ -25,6 +25,7 @@ const minorToInput = (value: string | number, decimals: number) => {
 export function InventoryView({ orgId, role, branches, currencies, defaultCurrency, notify }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
@@ -58,13 +59,16 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
 
   const load = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     const pRes = await supabase.from("products").select("*").eq("org_id", orgId).order("name");
+    if (requestId !== loadRequestRef.current) return;
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
     const sRes = await supabase.from("v_stock_on_hand_by_branch")
       .select("branch_id,product_id,qty_milli")
       .eq("org_id", orgId);
+    if (requestId !== loadRequestRef.current) return;
     if (sRes.error) notifyRef.current("err", `تعذر تحميل أرصدة المخزون: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
     const um: Record<string, string> = {};
@@ -77,7 +81,10 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
     setBusy(false);
   }, [orgId, selectedBranchId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadRequestRef.current += 1; };
+  }, [load]);
   useEffect(() => {
     setSelectedBranchId((current) => resolveBranchSelection(current, branches));
   }, [branches]);
