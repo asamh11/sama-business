@@ -283,21 +283,35 @@ export default function HomePage() {
   }, [currencyCatalog, orgs]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) notify("err", `تعذر التحقق من جلسة الدخول: ${error.message}`);
-      setUser(data.session?.user ?? null);
-      setAuthLoading(false);
-    }).catch((error: unknown) => {
-      notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
-      setAuthLoading(false);
-    });
+    let isMounted = true;
+    let authEventReceived = false;
+
+    // Subscribe before reading the initial session. If a sign-in/sign-out event
+    // wins the race, a late getSession() response must not overwrite that newer state.
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
+      authEventReceived = true;
       if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
       if (event === "SIGNED_IN" || event === "SIGNED_OUT") setIsPasswordRecovery(false);
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
-    return () => sub.subscription.unsubscribe();
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!isMounted || authEventReceived) return;
+      if (error) notify("err", `تعذر التحقق من جلسة الدخول: ${error.message}`);
+      setUser(data.session?.user ?? null);
+      setAuthLoading(false);
+    }).catch((error: unknown) => {
+      if (!isMounted || authEventReceived) return;
+      notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
+      setAuthLoading(false);
+    });
+
+    return () => {
+      isMounted = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -1127,7 +1141,7 @@ export default function HomePage() {
       ) : (
         <>
           {/* القائمة الرئيسية (حسب نمط الحساب والمواصفات) */}
-          <nav className="sama-main-nav" aria-label="main">
+          <nav className="sama-main-nav" aria-label={lang === "ar" ? "التنقل الرئيسي" : "Main navigation"}>
             {navItems.map((item) => {
               const active = section === item.id;
               const ItemIcon = NAV_ICONS[item.id];
