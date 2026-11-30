@@ -405,6 +405,10 @@ begin
     left join sama_pre_reset_20261128.organizations o on o.id = l.org_id
     left join auth.users u on u.id = l.user_id
     where o.id is null or u.id is null
+       or not exists (
+         select 1 from sama_pre_reset_20261128.memberships m
+         where m.org_id = l.org_id and m.user_id = l.user_id
+       )
        or l.mode not in ('command','ocr','cfo')
        or l.model is null or length(btrim(l.model)) not between 1 and 160
        or l.status not in ('reserved','ok','failed','denied')
