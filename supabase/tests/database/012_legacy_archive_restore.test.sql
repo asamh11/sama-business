@@ -320,8 +320,8 @@ select is((select count(*)::integer from (
   group by entry_id,currency
   having sum(debit)<>sum(credit)
 ) q),0,'all restored and opening journal entries balance per currency');
-select is((select count(*)::integer from public.ai_usage_logs where org_id='b1000000-0000-0000-0000-000000000001'),1,
-  'archived AI usage history is restored');
+select is((select count(*)::integer from public.ai_usage_logs where org_id='b1000000-0000-0000-0000-000000000001' and status='ok'),1,
+  'archived AI usage history is restored with its original status');
 
 select is((select count(*)::integer from private.legacy_restore_backup_manifest),16,
   'a private before-image is captured for every live table changed by the restore');
