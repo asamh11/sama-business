@@ -73,6 +73,7 @@ declare
   v_branches integer := 0;
   v_audit_logs integer := 0;
   v_activation_codes integer := 0;
+  v_ai_usage_logs integer := 0;
   v_bootstrapped integer := 0;
 begin
   v_previous_sub := current_setting('request.jwt.claim.sub', true);
@@ -98,7 +99,9 @@ begin
      or to_regclass(v_source_schema || '.org_settings') is null
      or to_regclass(v_source_schema || '.audit_logs') is null
      or to_regclass(v_source_schema || '.activation_codes') is null
-     or to_regclass(v_source_schema || '.platform_owners') is null then
+     or to_regclass(v_source_schema || '.platform_owners') is null
+     or to_regclass(v_source_schema || '.currencies') is null
+     or to_regclass(v_source_schema || '.ai_usage_logs') is null then
     raise exception 'Legacy archive is incomplete; refusing a partial restore';
   end if;
 
@@ -126,7 +129,9 @@ begin
           coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.org_id) from sama_pre_reset_20261128.org_settings x), ''),
           coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.id) from sama_pre_reset_20261128.audit_logs x), ''),
           coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.code_hash) from sama_pre_reset_20261128.activation_codes x), ''),
-          coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.user_id) from sama_pre_reset_20261128.platform_owners x), '')
+          coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.user_id) from sama_pre_reset_20261128.platform_owners x), ''),
+          coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.code) from sama_pre_reset_20261128.currencies x), ''),
+          coalesce((select string_agg(to_jsonb(x)::text, E'\n' order by x.id) from sama_pre_reset_20261128.ai_usage_logs x), '')
         ),
         'UTF8'
       ),
@@ -396,6 +401,35 @@ begin
 
   if exists (
     select 1
+    from sama_pre_reset_20261128.ai_usage_logs l
+    left join sama_pre_reset_20261128.organizations o on o.id = l.org_id
+    left join auth.users u on u.id = l.user_id
+    where o.id is null or u.id is null
+       or l.mode not in ('command','ocr','cfo')
+       or l.model is null or length(btrim(l.model)) not between 1 and 160
+       or l.status is null or length(btrim(l.status)) not between 1 and 32
+  ) then
+    raise exception 'A legacy AI usage row has an invalid organization, user, mode, model, or status';
+  end if;
+
+  if exists (
+    select 1
+    from (
+      select 'cashboxes' as table_name where exists (select 1 from sama_pre_reset_20261128.cashboxes)
+      union all select 'products' where exists (select 1 from sama_pre_reset_20261128.products)
+      union all select 'invoices' where exists (select 1 from sama_pre_reset_20261128.invoices)
+      union all select 'invoice_lines' where exists (select 1 from sama_pre_reset_20261128.invoice_lines)
+      union all select 'stock_movements' where exists (select 1 from sama_pre_reset_20261128.stock_movements)
+      union all select 'contact_transactions' where exists (select 1 from sama_pre_reset_20261128.contact_transactions)
+      union all select 'org_habits' where exists (select 1 from sama_pre_reset_20261128.org_habits)
+      union all select 'redeem_attempts' where exists (select 1 from sama_pre_reset_20261128.redeem_attempts)
+    ) unsupported
+  ) then
+    raise exception 'Legacy archive contains operational data not covered by this restore migration; refusing a partial import';
+  end if;
+
+  if exists (
+    select 1
     from sama_pre_reset_20261128.activation_codes c
     left join public.plans p on p.code = c.plan_code
     left join auth.users u on u.id = c.agent_id
@@ -414,7 +448,7 @@ begin
       'organizations','branches','memberships','subscriptions','accounts',
       'cashboxes','org_settings','organization_currencies','journal_entries',
       'journal_lines','contacts','contact_transactions','audit_logs',
-      'activation_codes','platform_owners'
+      'activation_codes','platform_owners','ai_usage_logs'
     ]::text[])
   loop
     v_backup_name := 'legacy_restore_before_' || v_table_name;
@@ -706,6 +740,11 @@ begin
   from sama_pre_reset_20261128.platform_owners
   on conflict (user_id) do nothing;
 
+  insert into public.ai_usage_logs(org_id,user_id,mode,model,status,created_at)
+  select org_id,user_id,mode,model,status,coalesce(created_at,now())
+  from sama_pre_reset_20261128.ai_usage_logs;
+  get diagnostics v_ai_usage_logs = row_count;
+
   insert into public.activation_codes(
     code_hash, plan_code, months, agent_id, created_at, redeemed_org, redeemed_at
   )
@@ -972,6 +1011,7 @@ begin
     'opening_adjustment_entries', v_opening_adjustments,
     'audit_logs_imported', v_audit_logs,
     'activation_codes_imported', v_activation_codes,
+    'ai_usage_logs_imported', v_ai_usage_logs,
     'bootstrapped_empty_organizations', v_bootstrapped,
     'private_backup_tables', (select count(*) from private.legacy_restore_backup_manifest)
   );
