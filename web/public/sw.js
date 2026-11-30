@@ -1,7 +1,10 @@
 const CACHE_NAME = "sama-static-v2";
 const scopePath = new URL(self.registration.scope).pathname;
 const BASE_PATH = scopePath.endsWith("/") ? scopePath : `${scopePath}/`;
-const assetUrl = (path) => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
+const assetUrl = (path) => {
+  const normalized = String(path).split("/").filter(Boolean).join("/");
+  return `${BASE_PATH}${normalized}`;
+};
 const STATIC_ASSETS = [assetUrl("offline.html"), assetUrl("icons/sama-icon.svg")];
 const NEXT_STATIC_PREFIX = assetUrl("_next/static/");
 const ICONS_PREFIX = assetUrl("icons/");
