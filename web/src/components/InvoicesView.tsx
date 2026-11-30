@@ -69,8 +69,8 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
 
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
-  const canWrite = !loadError && (role ? (kind === "purchase" ? ["owner", "admin", "accountant"].includes(role) : ["owner", "admin", "accountant", "cashier"].includes(role)) : false);
-  const canCfg = !loadError && (role ? ["owner", "admin"].includes(role) : false);
+  const canWrite = !loadError && !busy && (role ? (kind === "purchase" ? ["owner", "admin", "accountant"].includes(role) : ["owner", "admin", "accountant", "cashier"].includes(role)) : false);
+  const canCfg = !loadError && !busy && (role ? ["owner", "admin"].includes(role) : false);
 
   const stopBcCam = useCallback(() => {
     window.cancelAnimationFrame(rafRef.current);
