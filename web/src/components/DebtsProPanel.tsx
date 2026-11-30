@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Clock, CreditCard, FileText, MessageCircle, Plus, RefreshCw, Users, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
@@ -41,6 +41,9 @@ const todayISO = () => {
 };
 
 export function DebtsProPanel({ orgId, role, branches, currencies, notify, askConfirm, onReload }: Props) {
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [summary, setSummary] = useState<AgingSum[]>([]);
@@ -63,16 +66,18 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
 
   const loadDebts = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     const [reportRes, contactRes, boxRes] = await Promise.all([
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("contacts").select("id,name,phone,kind,currency,credit_limit_minor,notes").eq("org_id", orgId).eq("is_active", true).order("name"),
       supabase.from("cashboxes").select("id,org_id,branch_id,name,currency").eq("org_id", orgId).order("name"),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     setBusy(false);
-    if (reportRes.error) return notify("err", `تعذر تحميل دفتر الأطراف: ${reportRes.error.message}`);
-    if (contactRes.error) return notify("err", `تعذر تحميل العملاء والموردين: ${contactRes.error.message}`);
-    if (boxRes.error) return notify("err", `تعذر تحميل الصناديق: ${boxRes.error.message}`);
+    if (reportRes.error) return notifyRef.current("err", `تعذر تحميل دفتر الأطراف: ${reportRes.error.message}`);
+    if (contactRes.error) return notifyRef.current("err", `تعذر تحميل العملاء والموردين: ${contactRes.error.message}`);
+    if (boxRes.error) return notifyRef.current("err", `تعذر تحميل الصناديق: ${boxRes.error.message}`);
 
     const report = reportRes.data as { summary?: AgingSum[]; contacts?: DebtContact[] } | null;
     const masters = (contactRes.data ?? []) as ContactMaster[];
@@ -95,9 +100,12 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
     setSummary(report?.summary ?? []);
     setContacts(entries);
     setCashboxes(boxRes.data ?? []);
-  }, [orgId, notify]);
+  }, [orgId]);
 
-  useEffect(() => { void loadDebts(); }, [loadDebts]);
+  useEffect(() => {
+    void loadDebts();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadDebts]);
   useEffect(() => {
     if (currencies.length && !currencies.some((x) => x.code === curr)) setCurr(currencies[0].code);
   }, [currencies, curr]);
