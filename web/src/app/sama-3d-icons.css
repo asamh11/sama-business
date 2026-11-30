@@ -1,0 +1,283 @@
+/*
+ * Sama Business — Colorful 3D icon and surface system.
+ * Presentation only: no accounting, permission, API, or data behavior.
+ */
+
+.sama-app-shell {
+  --sama-depth-shadow: 0 12px 24px -14px rgba(10, 28, 55, .38);
+}
+
+/* Each module owns a distinct color identity. */
+.sama-app-shell .sama-nav-item[data-nav-id="home"] {
+  --tile-top: #dcebff; --tile-bottom: #9ec5ff; --tile-ink: #1454b8; --tile-shadow: rgba(35, 105, 210, .32);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="accounting"] {
+  --tile-top: #eee4ff; --tile-bottom: #c8aafa; --tile-ink: #6939bd; --tile-shadow: rgba(119, 75, 197, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="sales"] {
+  --tile-top: #d4fbf1; --tile-bottom: #8be4d1; --tile-ink: #087c6c; --tile-shadow: rgba(7, 153, 131, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="purchases"] {
+  --tile-top: #fff0d4; --tile-bottom: #ffc978; --tile-ink: #a85b08; --tile-shadow: rgba(218, 137, 24, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="inventory"] {
+  --tile-top: #e0f8df; --tile-bottom: #9bdfa1; --tile-ink: #247a3d; --tile-shadow: rgba(41, 150, 83, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="contacts"] {
+  --tile-top: #e3e9ff; --tile-bottom: #aebfff; --tile-ink: #4155b8; --tile-shadow: rgba(82, 110, 216, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="cash"] {
+  --tile-top: #d8f7ff; --tile-bottom: #8bdff0; --tile-ink: #08718c; --tile-shadow: rgba(11, 145, 173, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="hr"] {
+  --tile-top: #ffe5f5; --tile-bottom: #f5addd; --tile-ink: #a52e83; --tile-shadow: rgba(191, 75, 158, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="branches"] {
+  --tile-top: #eee5ff; --tile-bottom: #c7b0fa; --tile-ink: #6842b5; --tile-shadow: rgba(121, 86, 206, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="reports"] {
+  --tile-top: #ffeadc; --tile-bottom: #ffc09b; --tile-ink: #b9501e; --tile-shadow: rgba(228, 119, 53, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="ai"] {
+  --tile-top: #f4e2ff; --tile-bottom: #d6a8f5; --tile-ink: #893fb2; --tile-shadow: rgba(154, 85, 214, .30);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="settings"] {
+  --tile-top: #edf2f8; --tile-bottom: #bdcbdc; --tile-ink: #526277; --tile-shadow: rgba(100, 116, 139, .28);
+}
+.sama-app-shell .sama-nav-item[data-nav-id="owner"] {
+  --tile-top: #fff4c4; --tile-bottom: #f6cc63; --tile-ink: #956000; --tile-shadow: rgba(198, 145, 28, .34);
+}
+
+/* Raised, glossy tiles with a visible lower bevel and soft colored shadow. */
+.sama-app-shell .sama-nav-icon-tile,
+.sama-app-shell .sama-kpi-icon {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .92);
+  border-bottom-color: rgba(23, 43, 77, .17);
+  transform: perspective(520px) translateZ(0);
+  transition:
+    transform 190ms cubic-bezier(.2, .75, .25, 1),
+    box-shadow 190ms ease,
+    filter 190ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sama-app-shell .sama-nav-icon-tile {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, var(--tile-top, #e5efff), var(--tile-bottom, #b5d1ff)) !important;
+  color: var(--tile-ink, #2869db) !important;
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, .96),
+    inset 0 -2px 1px rgba(35, 55, 85, .10),
+    0 3px 0 var(--tile-shadow, rgba(40, 105, 219, .22)),
+    0 7px 13px var(--tile-shadow, rgba(40, 105, 219, .18));
+}
+
+.sama-app-shell .sama-nav-icon-tile::before,
+.sama-app-shell .sama-kpi-icon::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 1px 1px auto;
+  height: 58%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255,255,255,.90), rgba(255,255,255,0));
+  pointer-events: none;
+}
+
+.sama-app-shell .sama-nav-icon-tile::after,
+.sama-app-shell .sama-kpi-icon::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: auto 6px 3px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.76);
+  box-shadow: 0 -1px 0 rgba(30, 50, 80, .08);
+  pointer-events: none;
+}
+
+.sama-app-shell .sama-nav-icon-tile svg,
+.sama-app-shell .sama-kpi-icon svg {
+  position: relative;
+  z-index: 1;
+  color: currentColor !important;
+  stroke: currentColor !important;
+  stroke-width: 2.15;
+  filter: drop-shadow(0 1px 0 rgba(255,255,255,.85)) drop-shadow(0 2px 1px rgba(24,45,80,.16));
+}
+
+/* Active modules look selected, not merely recolored. */
+.sama-app-shell .sama-nav-item.is-active {
+  border-color: rgba(88, 145, 238, .72) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.44),
+    0 8px 20px -15px rgba(40,105,219,.64) !important;
+}
+.sama-app-shell .sama-nav-item.is-active .sama-nav-icon-tile {
+  transform: perspective(520px) rotateX(5deg) translateY(-2px);
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.98),
+    inset 0 -2px 1px rgba(35,55,85,.12),
+    0 4px 0 var(--tile-shadow, rgba(40,105,219,.26)),
+    0 10px 17px var(--tile-shadow, rgba(40,105,219,.25)),
+    0 0 0 3px rgba(255,255,255,.60);
+}
+.sama-app-shell .sama-nav-item:hover .sama-nav-icon-tile {
+  transform: perspective(520px) rotateX(8deg) translateY(-2px) scale(1.035);
+  filter: saturate(1.10) brightness(1.025);
+}
+.sama-app-shell .sama-nav-item:active .sama-nav-icon-tile {
+  transform: translateY(1px) scale(.98);
+}
+
+/* Royal owner badge retains its gold identity. */
+.sama-app-shell .sama-nav-icon-tile--crown {
+  background: linear-gradient(155deg, #fff4c4, #f6cc63) !important;
+  color: #956000 !important;
+  border-color: rgba(255,255,255,.96) !important;
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.98),
+    inset 0 -2px 1px rgba(126,83,0,.12),
+    0 3px 0 rgba(151,99,0,.22),
+    0 8px 15px rgba(198,145,28,.28);
+}
+.sama-app-shell .sama-nav-icon-tile--crown svg {
+  color: #956000 !important;
+  fill: rgba(245, 191, 66, .16);
+}
+
+/* Colored 3D dashboard metric icons. */
+.sama-app-shell .sama-kpi-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.94),
+    inset 0 -2px 1px rgba(30,55,85,.09),
+    0 3px 0 rgba(30,55,85,.10),
+    0 7px 13px rgba(30,55,85,.13);
+}
+.sama-app-shell .sama-kpi-icon--sales {
+  background: linear-gradient(145deg,#e4efff,#9fc4ff) !important;
+  color: #1858bd !important;
+  box-shadow: inset 0 2px 1px #fff, 0 3px 0 #7ba9e8, 0 8px 15px rgba(40,105,219,.24);
+}
+.sama-app-shell .sama-kpi-icon--expenses {
+  background: linear-gradient(145deg,#fff0d5,#ffc675) !important;
+  color: #a85c08 !important;
+  box-shadow: inset 0 2px 1px #fff, 0 3px 0 #e6a54e, 0 8px 15px rgba(218,137,24,.23);
+}
+.sama-app-shell .sama-kpi-icon--profit {
+  background: linear-gradient(145deg,#ddf8e9,#8cddb4) !important;
+  color: #137447 !important;
+  box-shadow: inset 0 2px 1px #fff, 0 3px 0 #65bd91, 0 8px 15px rgba(19,132,91,.23);
+}
+.sama-app-shell .sama-kpi-card:hover .sama-kpi-icon {
+  transform: perspective(520px) rotateX(8deg) translateY(-2px) scale(1.04);
+  filter: saturate(1.12);
+}
+
+/* Consistent dimensional details for quick actions and icon-only controls. */
+.sama-app-shell .sama-quick-primary,
+.sama-app-shell .sama-quick-soft {
+  position: relative;
+  overflow: hidden;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease !important;
+}
+.sama-app-shell .sama-quick-primary {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.30), 0 4px 0 rgba(20,75,165,.35), 0 9px 16px rgba(40,105,219,.18) !important;
+}
+.sama-app-shell .sama-quick-soft {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.92), 0 3px 0 rgba(60,85,120,.10), 0 7px 13px rgba(30,55,85,.07) !important;
+}
+.sama-app-shell .sama-quick-primary:active,
+.sama-app-shell .sama-quick-soft:active {
+  transform: translateY(2px) !important;
+  box-shadow: 0 1px 0 rgba(30,55,85,.10) !important;
+}
+.sama-app-shell .sama-quick-primary svg,
+.sama-app-shell .sama-quick-soft svg {
+  filter: drop-shadow(0 1px 0 rgba(255,255,255,.42));
+}
+
+/* Elevated surface language: cleaner layers and an accent line on key summaries. */
+.sama-app-shell .sama-kpi-card {
+  border-radius: 19px !important;
+  box-shadow: 0 8px 22px -16px rgba(20,42,75,.34), inset 0 1px 0 rgba(255,255,255,.78) !important;
+}
+.sama-app-shell .sama-kpi-card[data-kpi="sales"] { border-top: 3px solid #5b91ed !important; }
+.sama-app-shell .sama-kpi-card[data-kpi="expenses"] { border-top: 3px solid #e9a347 !important; }
+.sama-app-shell .sama-kpi-card[data-kpi="profit"] { border-top: 3px solid #42b98b !important; }
+.sama-app-shell .sama-royal-hero {
+  box-shadow: 0 18px 36px -22px rgba(20,43,78,.62), inset 0 1px 0 rgba(255,255,255,.14) !important;
+}
+
+/* Phone: larger touch targets, same colorful depth, no hover-only behavior. */
+@media (max-width: 1023px) {
+  .sama-app-shell .sama-nav-item {
+    min-height: 66px !important;
+    border-radius: 15px !important;
+  }
+  .sama-app-shell .sama-nav-icon-tile {
+    width: 31px;
+    height: 31px;
+    flex-basis: 31px;
+    border-radius: 11px;
+  }
+  .sama-app-shell .sama-nav-icon-tile svg { width: 17px; height: 17px; }
+  .sama-app-shell .sama-kpi-icon {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+    border-radius: 12px;
+  }
+  .sama-app-shell .sama-nav-item:hover .sama-nav-icon-tile,
+  .sama-app-shell .sama-kpi-card:hover .sama-kpi-icon {
+    transform: none;
+  }
+}
+@media (min-width: 1024px) {
+  .sama-app-shell .sama-nav-item {
+    min-height: 52px;
+    border-radius: 15px !important;
+  }
+  .sama-app-shell .sama-nav-icon-tile {
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+    border-radius: 13px;
+  }
+  .sama-app-shell .sama-nav-item.is-active {
+    box-shadow: inset 3px 0 #71a8ff, 0 8px 22px -16px rgba(49,115,225,.55) !important;
+  }
+}
+
+@media (hover: none) {
+  .sama-app-shell .sama-nav-item:hover .sama-nav-icon-tile,
+  .sama-app-shell .sama-kpi-card:hover .sama-kpi-icon { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sama-app-shell .sama-nav-icon-tile,
+  .sama-app-shell .sama-kpi-icon,
+  .sama-app-shell .sama-nav-item,
+  .sama-app-shell .sama-quick-primary,
+  .sama-app-shell .sama-quick-soft {
+    transition: none !important;
+  }
+  .sama-app-shell .sama-nav-item:hover .sama-nav-icon-tile,
+  .sama-app-shell .sama-nav-item.is-active .sama-nav-icon-tile,
+  .sama-app-shell .sama-kpi-card:hover .sama-kpi-icon {
+    transform: none !important;
+  }
+}

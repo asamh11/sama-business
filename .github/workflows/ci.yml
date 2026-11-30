@@ -1,22 +1,54 @@
 name: ci
 on:
   push:
+    branches:
+      - main
+      - feat/party-subledger-foundation
+      - feat/update-6-global-platform-v3
   pull_request:
+
+# Cancel superseded runs on the same ref to avoid overlapping local Supabase stacks.
+concurrency:
+  group: sama-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.18.0
+      - run: bash scripts/test_backup_restore_check.sh
       - run: npm test
       - run: npx -p typescript tsc --noEmit -p .
+      - run: node --test web/tests/*.test.ts
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.18.0
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+
   database:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v1
-        with: { version: latest }   # TODO: pin the exact version once the first run succeeds
+        with:
+          version: 3.4.0
       - run: supabase start
       - run: supabase db reset
       - run: supabase test db

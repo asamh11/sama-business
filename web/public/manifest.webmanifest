@@ -1,11 +1,20 @@
 {
+  "id": "/",
   "name": "Sama Business | سما بزنس",
-  "short_name": "سما بزنس",
-  "description": "نظام محاسبي سحابي متعدد الشركات والعملات",
+  "short_name": "Sama Business",
+  "description": "منصة الأعمال والمحاسبة وإدارة المؤسسات والفروع والعملات",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": ".",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#020617"
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#F7F9FC",
+  "theme_color": "#152743",
+  "categories": ["business", "finance"],
+  "icons": [
+    {"src": "/icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+    {"src": "/icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}
+  ]
 }

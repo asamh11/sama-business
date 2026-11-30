@@ -23,7 +23,12 @@ export type TrialRow = {
 export type CurrencyTotals = { debit: bigint; credit: bigint; balanced: boolean };
 
 const ZERO = BigInt(0);
-const big = (v: number | string | bigint | null | undefined): bigint => BigInt(v ?? 0);
+const big = (v: number | string | bigint | null | undefined): bigint => {
+  if (typeof v === "number" && !Number.isSafeInteger(v)) {
+    throw new Error("قيمة دفتر الأستاذ تجاوزت دقة Number الآمنة؛ يجب قراءتها كنص عشري دقيق");
+  }
+  return BigInt(v ?? 0);
+};
 
 export function trialBalance(accounts: ReportAccount[], lines: ReportLine[]) {
   const byAcc = new Map<string, Map<string, { dr: bigint; cr: bigint }>>();

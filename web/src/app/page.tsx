@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   AlertCircle,
@@ -14,6 +14,18 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Home,
+  Calculator,
+  ShoppingCart,
+  ShoppingBasket,
+  Boxes,
+  UsersRound,
+  Wallet,
+  GitBranch,
+  ChartNoAxesCombined,
+  Sparkles,
+  Settings,
+  Crown,
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { formatMinor, parseMinor } from "@/lib/money";
@@ -30,12 +42,14 @@ import { DebtsProPanel } from "@/components/DebtsProPanel";
 import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
+import { resolveBranchSelection } from "@/lib/branch-selection";
+import { buildCashboxTransfer } from "@/lib/cashbox-transfer";
 
-type Currency = { code: string; decimals: number };
-type Org = { id: string; name: string; base_currency: string; created_at: string };
+type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
+type Org = { id: string; name: string; base_currency: string; default_currency?: string; created_at: string };
 type Branch = { id: string; org_id: string; name: string };
 type Account = { id: string; org_id: string; code: string; name: string; type: string; is_active: boolean };
-type Cashbox = { id: string; org_id: string; branch_id: string; name: string; currency: string; account_id: string };
+type Cashbox = { id: string; org_id: string; branch_id: string | null; name: string; currency: string; account_id: string };
 type JournalEntry = {
   id: string;
   branch_id: string;
@@ -49,11 +63,26 @@ type JournalLine = {
   entry_id: string;
   account_id: string;
   currency: string;
-  debit: number | string;
-  credit: number | string;
+  debit: string;
+  credit: string;
 };
 type AuditLog = { id: number; action: string; entity: string; at: string };
 type DraftLine = { account_id: string; currency: string; debit: string; credit: string };
+
+const NAV_ICONS: Record<NavId, typeof Home> = {
+  home: Home,
+  accounting: Calculator,
+  sales: ShoppingCart,
+  purchases: ShoppingBasket,
+  inventory: Boxes,
+  contacts: UsersRound,
+  cash: Wallet,
+  hr: UsersRound,
+  branches: GitBranch,
+  reports: ChartNoAxesCombined,
+  ai: Sparkles,
+  settings: Settings,
+};
 
 const ACC_TYPE_AR: Record<string, string> = {
   asset: "أصول",
@@ -71,19 +100,33 @@ const todayISO = () => {
 };
 
 export default function HomePage() {
+  const orgLoadRequestRef = useRef(0);
+  const baseLoadRequestRef = useRef(0);
+  const orgDataContextRef = useRef("");
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [currencies, setCurrencies] = useState<Currency[]>([
-    { code: "USD", decimals: 2 },
-    { code: "SYP", decimals: 0 },
+  const [currencyCatalog, setCurrencyCatalog] = useState<Currency[]>([
+    { code: "USD", decimals: 2, display_name: "US Dollar", symbol: "$" },
+    { code: "SYP", decimals: 2, display_name: "Syrian Pound", symbol: "ل.س" },
   ]);
+  const [currencies, setCurrencies] = useState<Currency[]>([
+    { code: "USD", decimals: 2, display_name: "US Dollar", symbol: "$" },
+    { code: "SYP", decimals: 2, display_name: "Syrian Pound", symbol: "ل.س" },
+  ]);
+  const [enabledCurrencyCodes, setEnabledCurrencyCodes] = useState<string[]>(["USD", "SYP"]);
+  const [currencyDefault, setCurrencyDefault] = useState("USD");
+  const [savingCurrencies, setSavingCurrencies] = useState(false);
+  const [organizationCurrencySchemaMissing, setOrganizationCurrencySchemaMissing] = useState(false);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>("");
   const [section, setSection] = useState<NavId>("home");
@@ -118,6 +161,12 @@ export default function HomePage() {
   const [cbBranch, setCbBranch] = useState("");
   const [cbAccount, setCbAccount] = useState("");
   const [cbCurr, setCbCurr] = useState("USD");
+  const [transferSourceId, setTransferSourceId] = useState("");
+  const [transferTargetId, setTransferTargetId] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferMemo, setTransferMemo] = useState("");
+  const [transferDate, setTransferDate] = useState(todayISO());
+  const [transferRequestKey, setTransferRequestKey] = useState("");
 
   // Journal form
   const [jeBranch, setJeBranch] = useState("");
@@ -133,26 +182,44 @@ export default function HomePage() {
   const [actCode, setActCode] = useState("");
 
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? null;
+  const authenticatedUserId = user?.id ?? "";
   const decimalsOf = (code: string) => currencies.find((c) => c.code === code)?.decimals ?? 2;
 
   const notify = (type: "ok" | "err", text: string) => setMsg({ type, text });
 
+  function switchOrganization(nextOrgId: string) {
+    orgLoadRequestRef.current += 1;
+    orgDataContextRef.current = nextOrgId;
+    setBranches([]); setAccounts([]); setCashboxes([]); setEntries([]); setLines([]); setAudits([]);
+    setRole(null); setIsOwner(false); setOwnerRows([]); setConfirmReq(null);
+    setSection("home");
+    setActiveOrgId(nextOrgId);
+  }
+
   const loadBase = useCallback(async () => {
+    const requestId = ++baseLoadRequestRef.current;
     const [currRes, orgRes] = await Promise.all([
-      supabase.from("currencies").select("code,decimals").order("code"),
-      supabase.from("organizations").select("id,name,base_currency,created_at").order("created_at"),
+      supabase.from("currencies").select("code,decimals,display_name,symbol,is_active").order("code"),
+      supabase.from("organizations").select("id,name,base_currency,default_currency,created_at").order("created_at"),
     ]);
+    if (requestId !== baseLoadRequestRef.current) return;
     if (orgRes.error) {
       notify(
         "err",
-        `تعذر قراءة الجداول (${orgRes.error.message}). تأكد من تطبيق ملفات SQL السبعة (0001 إلى 0007) في Supabase SQL Editor.`
+        `تعذر قراءة الجداول (${orgRes.error.message}). تأكد من تطبيق جميع ترحيلات Supabase بالترتيب حتى آخر إصدار داخل مجلد supabase/migrations.`
       );
       return;
     }
     if (currRes.data && currRes.data.length > 0) {
-      setCurrencies(currRes.data);
-      setNewOrgCurr(currRes.data[0].code);
-      setCbCurr(currRes.data[0].code);
+      const catalog = currRes.data as Currency[];
+      setCurrencyCatalog(catalog);
+      const activeCurrencies = catalog.filter((x) => x.is_active !== false);
+      setCurrencies(activeCurrencies);
+      const preferred = activeCurrencies.some((x) => x.code === "USD") ? "USD" : (activeCurrencies[0]?.code ?? "USD");
+      setNewOrgCurr(preferred);
+      setCbCurr(preferred);
+      setCurrencyDefault(preferred);
+      setEnabledCurrencyCodes(currRes.data.map((x) => x.code));
     }
     const list = orgRes.data ?? [];
     setOrgs(list);
@@ -163,40 +230,57 @@ export default function HomePage() {
 
   const loadOrgData = useCallback(async (orgId: string) => {
     if (!orgId) return;
+    const requestId = ++orgLoadRequestRef.current;
+    if (orgDataContextRef.current !== orgId) {
+      orgDataContextRef.current = orgId;
+      setBranches([]); setAccounts([]); setCashboxes([]); setEntries([]); setLines([]); setAudits([]);
+      setRole(null); setOwnerRows([]);
+    }
     setBusy(true);
-    const [bRes, aRes, cRes, eRes, lRes, auRes] = await Promise.all([
+    const [bRes, aRes, cRes, eRes, lRes, auRes, curRes] = await Promise.all([
       supabase.from("branches").select("*").eq("org_id", orgId).order("name"),
       supabase.from("accounts").select("*").eq("org_id", orgId).order("code"),
       supabase.from("cashboxes").select("*").eq("org_id", orgId).order("name"),
       supabase.from("journal_entries").select("*").eq("org_id", orgId).order("created_at", { ascending: false }).limit(50),
       supabase.from("v_account_balances").select("*").eq("org_id", orgId),
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(30),
+      supabase.from("organization_currencies").select("currency_code,enabled,is_default").eq("org_id", orgId).eq("enabled", true),
     ]);
-    // احتياط: إن لم يُطبَّق 0004 بعد، نعود للتحميل القديم (محدود بـ 1000 سطر وينبّه التنبيه).
-    let lineRows = lRes.data;
-    let lineErr = lRes.error;
-    if (lineErr) {
-      const old = await supabase.from("journal_lines").select("*").eq("org_id", orgId);
-      lineRows = old.data;
-      lineErr = old.error;
-    }
-    const failed = [bRes, aRes, cRes, eRes, auRes, { error: lineErr }].find((result) => result.error);
-    if (failed?.error) notify("err", `تعذر تحميل بيانات المنشأة: ${failed.error.message}`);
+    if (requestId !== orgLoadRequestRef.current) return;
+    // لا نعود إلى journal_lines الخام: BIGINT قد يتحول إلى Number ويفقد الدقة.
+    const lineRows = lRes.data;
+    const lineErr = lRes.error;
+    if (requestId !== orgLoadRequestRef.current) return;
+    const currencyTableMissing = Boolean(
+      curRes.error &&
+      (curRes.error.code === "PGRST205" ||
+        curRes.error.code === "42P01" ||
+        /could not find the table.*organization_currencies.*schema cache|relation .*organization_currencies.*does not exist/i.test(curRes.error.message))
+    );
+    setOrganizationCurrencySchemaMissing(currencyTableMissing);
+    // Keep the organization usable with its base currency while the missing migrations are applied.
+    const failed = [
+      bRes, aRes, cRes, eRes, auRes, { error: lineErr },
+      { error: currencyTableMissing ? null : curRes.error },
+    ].find((result) => result.error);
+    if (failed?.error) notify("err", "تعذر تحميل بيانات المنشأة: " + failed.error.message);
+    const enabled = (curRes.data ?? []).map((x) => x.currency_code);
+    const safeEnabled = enabled.length ? enabled : [orgs.find((o) => o.id === orgId)?.base_currency ?? "USD"];
+    setEnabledCurrencyCodes(safeEnabled);
+    const orgDefault = orgs.find((o) => o.id === orgId)?.default_currency ?? safeEnabled[0];
+    setCurrencyDefault(safeEnabled.includes(orgDefault) ? orgDefault : safeEnabled[0]);
+    setCurrencies(currencyCatalog.filter((x) => safeEnabled.includes(x.code)));
     setBranches(bRes.data ?? []);
     setAccounts(aRes.data ?? []);
     setCashboxes(cRes.data ?? []);
     setEntries(eRes.data ?? []);
     setLines(lineRows ?? []);
     setAudits(auRes.data ?? []);
-    if (bRes.data?.[0]) {
-      setJeBranch((p) => p || bRes.data![0].id);
-      setCbBranch((p) => p || bRes.data![0].id);
-    }
     if (aRes.data?.[0]) {
       setCbAccount((p) => p || aRes.data![0].id);
     }
     setBusy(false);
-  }, []);
+  }, [currencyCatalog, orgs]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data, error }) => {
@@ -207,7 +291,9 @@ export default function HomePage() {
       notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
       setAuthLoading(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") setIsPasswordRecovery(false);
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
@@ -260,26 +346,190 @@ export default function HomePage() {
   }, [user, activeOrgId]);
 
   useEffect(() => {
-    if (user) loadBase();
-  }, [user, loadBase]);
+    baseLoadRequestRef.current += 1;
+    orgLoadRequestRef.current += 1;
+    orgDataContextRef.current = "";
+    setOrgs([]);
+    setActiveOrgId("");
+    setBranches([]);
+    setAccounts([]);
+    setCashboxes([]);
+    setEntries([]);
+    setLines([]);
+    setAudits([]);
+    setRole(null);
+    setIsOwner(false);
+    setOwnerRows([]);
+    if (authenticatedUserId) void loadBase();
+    return () => {
+      baseLoadRequestRef.current += 1;
+      orgLoadRequestRef.current += 1;
+    };
+  }, [authenticatedUserId, loadBase]);
 
   useEffect(() => {
     if (activeOrgId) loadOrgData(activeOrgId);
+    return () => { orgLoadRequestRef.current += 1; };
   }, [activeOrgId, loadOrgData]);
+
+  useEffect(() => {
+    setJeBranch((current) => resolveBranchSelection(current, branches));
+    setCbBranch((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
+
+  useEffect(() => {
+    const storageKey = activeOrgId ? `sama.pendingCashTransfer:${activeOrgId}` : "";
+    if (storageKey) {
+      try {
+        const raw = sessionStorage.getItem(storageKey);
+        if (raw) {
+          const pending = JSON.parse(raw) as {
+            key?: unknown; sourceId?: unknown; targetId?: unknown;
+            amount?: unknown; memo?: unknown; date?: unknown;
+          };
+          if (
+            typeof pending.key === "string" && pending.key.length > 0 &&
+            typeof pending.sourceId === "string" && typeof pending.targetId === "string" &&
+            typeof pending.amount === "string" && typeof pending.memo === "string" &&
+            typeof pending.date === "string"
+          ) {
+            setTransferRequestKey(pending.key);
+            setTransferSourceId(pending.sourceId);
+            setTransferTargetId(pending.targetId);
+            setTransferAmount(pending.amount);
+            setTransferMemo(pending.memo);
+            setTransferDate(pending.date);
+            return;
+          }
+          sessionStorage.removeItem(storageKey);
+        }
+      } catch {
+        // Storage is optional; the live component state still preserves the request.
+      }
+    }
+    setTransferSourceId("");
+    setTransferTargetId("");
+    setTransferAmount("");
+    setTransferMemo("");
+    setTransferDate(todayISO());
+    setTransferRequestKey("");
+  }, [activeOrgId]);
+
+  function authErrorMessage(error: { message: string; code?: string }) {
+    const code = error.code ?? "";
+    const message = error.message.toLowerCase();
+    if (code === "invalid_credentials" || message.includes("invalid login credentials")) {
+      return "البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق منهما ثم حاول مجدداً.";
+    }
+    if (code === "email_not_confirmed" || message.includes("email not confirmed")) {
+      return "لم يتم تأكيد بريدك الإلكتروني بعد. افتح رسالة التأكيد أو أعد إرسالها من هنا.";
+    }
+    if (code === "user_already_exists" || message.includes("already registered")) {
+      return "هذا البريد مسجل مسبقاً. انتقل إلى تسجيل الدخول أو استخدم استعادة كلمة المرور.";
+    }
+    if (code === "too_many_requests" || message.includes("rate limit")) {
+      return "محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة.";
+    }
+    if (message.includes("failed to fetch") || message.includes("network")) {
+      return "تعذر الاتصال بخدمة الدخول. تحقق من الإنترنت وإعدادات ربط Supabase.";
+    }
+    return error.message || "تعذر إكمال عملية المصادقة. حاول مجدداً.";
+  }
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) return notify("err", "أدخل البريد الإلكتروني وكلمة المرور.");
     setMsg(null);
     setBusy(true);
-    const fn =
-      authMode === "login"
-        ? supabase.auth.signInWithPassword({ email, password })
-        : supabase.auth.signUp({ email, password });
-    const { error } = await fn;
-    setBusy(false);
-    if (error) return notify("err", error.message);
-    if (authMode === "signup") {
-      notify("ok", "تم إنشاء الحساب بنجاح. إذا لم يدخل تلقائياً، تأكد من إيقاف Confirm email في Supabase أو فعّل بريدك.");
+    try {
+      if (authMode === "login") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
+        if (error) notify("err", authErrorMessage(error));
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) {
+          notify("err", authErrorMessage(error));
+        } else if (data.session) {
+          setUser(data.session.user);
+          notify("ok", "تم إنشاء الحساب وتسجيل الدخول بنجاح.");
+        } else {
+          notify("ok", "تم إنشاء الحساب. أرسلنا رابط تأكيد إلى بريدك الإلكتروني. افتح الرسالة واضغط رابط التأكيد، ثم ارجع إلى التطبيق وسجّل الدخول.");
+          setAuthMode("login");
+        }
+      }
+    } catch (error) {
+      notify("err", error instanceof Error ? authErrorMessage({ message: error.message }) : "حدث خطأ غير متوقع أثناء تسجيل الدخول.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResendConfirmation() {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return notify("err", "أدخل بريدك الإلكتروني أولاً.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (error) notify("err", authErrorMessage(error));
+      else notify("ok", "تم إرسال رسالة تأكيد جديدة إذا كان الحساب بحاجة إلى التأكيد. تحقق من الوارد والرسائل غير المرغوب فيها.");
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر إرسال رسالة التأكيد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotPassword() {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return notify("err", "أدخل بريدك الإلكتروني أولاً.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin,
+      });
+      if (error) notify("err", authErrorMessage(error));
+      else notify("ok", "إذا كان البريد مسجلاً، فستصلك رسالة لاستعادة كلمة المرور. افتح الرابط للعودة إلى التطبيق وتعيين كلمة مرور جديدة.");
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر إرسال رابط الاستعادة.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePasswordUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 8) return notify("err", "يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل.");
+    if (newPassword !== confirmNewPassword) return notify("err", "كلمتا المرور غير متطابقتين.");
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) notify("err", authErrorMessage(error));
+      else {
+        setIsPasswordRecovery(false);
+        setNewPassword("");
+        setConfirmNewPassword("");
+        setPassword("");
+        notify("ok", "تم تحديث كلمة المرور بنجاح. يمكنك الآن استخدام كلمة المرور الجديدة.");
+      }
+    } catch (error) {
+      notify("err", error instanceof Error ? error.message : "تعذر تحديث كلمة المرور.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -297,7 +547,7 @@ export default function HomePage() {
     setNewOrgName("");
     notify("ok", "تم إنشاء الشركة بنجاح");
     await loadBase();
-    if (typeof data === "string") setActiveOrgId(data);
+    if (typeof data === "string") switchOrganization(data);
   }
 
   async function handleAddBranch(e: React.FormEvent) {
@@ -349,6 +599,105 @@ export default function HomePage() {
     loadOrgData(activeOrgId);
   }
 
+  function handleCashboxTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    askConfirm(
+      "تأكيد التحويل بين الصناديق",
+      "سيُسجّل التحويل كقيد مزدوج بين حسابي الصندوقين في العملة نفسها، ولن يُحتسب إيراداً أو ربحاً. هل تريد المتابعة؟",
+      () => { void doCashboxTransfer(); },
+    );
+  }
+
+  async function doCashboxTransfer() {
+    const source = cashboxes.find((cashbox) => cashbox.id === transferSourceId);
+    const destination = cashboxes.find((cashbox) => cashbox.id === transferTargetId);
+    if (!activeOrgId || !source || !destination) return notify("err", "اختر صندوق المصدر والصندوق المستلم.");
+    const sourceAccount = accounts.find((account) => account.id === source.account_id);
+    const destinationAccount = accounts.find((account) => account.id === destination.account_id);
+    if (!sourceAccount?.is_active || !destinationAccount?.is_active || sourceAccount.type !== "asset" || destinationAccount.type !== "asset") {
+      return notify("err", "يجب ربط الصندوقين بحسابين نشطين من نوع الأصول.");
+    }
+    try {
+      const amountMinor = parseMinor(transferAmount, decimalsOf(source.currency));
+      buildCashboxTransfer(source, destination, amountMinor);
+      const key = transferRequestKey || crypto.randomUUID();
+      setTransferRequestKey(key);
+      try {
+        sessionStorage.setItem(`sama.pendingCashTransfer:${activeOrgId}`, JSON.stringify({
+          key, sourceId: source.id, targetId: destination.id,
+          amount: transferAmount, memo: transferMemo, date: transferDate,
+        }));
+      } catch {
+        // The idempotency key remains in component state even when storage is unavailable.
+      }
+      setBusy(true);
+      const { data, error } = await supabase.rpc("transfer_cashbox_balance", {
+        p_org: activeOrgId,
+        p_source_cashbox: source.id,
+        p_destination_cashbox: destination.id,
+        p_amount_minor: amountMinor.toString(),
+        p_date: transferDate,
+        p_memo: transferMemo.trim() || null,
+        p_key: key,
+      });
+      setBusy(false);
+      if (error) {
+        // A returned database error means the transaction was rejected; release the
+        // pending payload so the user can correct it. Network errors retain the key.
+        if (typeof error.code === "string" && error.code.length > 0) {
+          setTransferRequestKey("");
+          try { sessionStorage.removeItem(`sama.pendingCashTransfer:${activeOrgId}`); } catch { /* ignore */ }
+        }
+        return notify("err", `تعذر تأكيد التحويل: ${error.message}. أعد المحاولة بالبيانات نفسها إذا كان انقطاع الاتصال هو السبب.`);
+      }
+      if (typeof data !== "string" || !data) {
+        return notify("err", "لم يصل رقم القيد من الخادم؛ احتفظ بمفتاح العملية وأعد المحاولة بالبيانات نفسها.");
+      }
+      notify("ok", `تم تحويل ${formatMinor(amountMinor, decimalsOf(source.currency))} ${source.currency} من «${source.name}» إلى «${destination.name}». القيد ${data.slice(0, 8)}، ولم يُسجّل كإيراد أو ربح.`);
+      setTransferSourceId("");
+      setTransferTargetId("");
+      setTransferAmount("");
+      setTransferMemo("");
+      setTransferDate(todayISO());
+      setTransferRequestKey("");
+      try { sessionStorage.removeItem(`sama.pendingCashTransfer:${activeOrgId}`); } catch { /* ignore unavailable storage */ }
+      await loadOrgData(activeOrgId);
+    } catch (error) {
+      setBusy(false);
+      notify("err", error instanceof Error ? error.message : "تعذر إعداد تحويل صحيح بين الصناديق.");
+    }
+  }
+
+  async function handleSaveCurrencySettings() {
+    if (!activeOrgId || !activeOrg) return;
+    if (organizationCurrencySchemaMissing) {
+      return notify("err", "إعداد العملات المتعددة غير متاح عبر واجهة قاعدة البيانات. تحقّق من تطبيق ترحيلات Supabase من 0012 إلى 0016، أو حدّث مخطط PostgREST إذا كان الجدول موجوداً؛ ستبقى المنشأة على عملتها الأساسية دون تغيير الأرصدة.");
+    }
+    if (!enabledCurrencyCodes.includes(activeOrg.base_currency)) {
+      return notify("err", "لا يمكن تعطيل العملة الأساسية للمنشأة");
+    }
+    if (!enabledCurrencyCodes.includes(currencyDefault)) {
+      return notify("err", "اختر العملة الافتراضية من العملات المفعّلة");
+    }
+    setSavingCurrencies(true);
+    const { error } = await supabase.rpc("set_organization_currencies", {
+      p_org: activeOrgId, p_enabled_codes: enabledCurrencyCodes, p_default_code: currencyDefault,
+    });
+    setSavingCurrencies(false);
+    if (error) return notify("err", "تعذر حفظ العملات: " + error.message);
+    notify("ok", "تم حفظ العملات المفعّلة والعملة الافتراضية. لم يتم تحويل الأرصدة التاريخية.");
+    await loadBase();
+    await loadOrgData(activeOrgId);
+  }
+
+  function toggleOrganizationCurrency(code: string, enabled: boolean) {
+    setEnabledCurrencyCodes((current) => {
+      const next = enabled ? [...new Set([...current, code])] : current.filter((x) => x !== code);
+      if (!enabled && currencyDefault === code) setCurrencyDefault(activeOrg?.base_currency ?? "USD");
+      return next;
+    });
+  }
+
   function handlePostJournal(e: React.FormEvent) {
     e.preventDefault();
     askConfirm("تأكيد ترحيل القيد", "بعد الترحيل لا يمكن تعديل القيد أو حذفه، ويمكن عكسه بقيد عكسي فقط. هل تريد المتابعة؟", () => doPostJournal(e));
@@ -374,8 +723,9 @@ export default function HomePage() {
         return {
           [schema.lineKeys.account]: l.account_id,
           [schema.lineKeys.currency]: l.currency,
-          [schema.lineKeys.debit]: Number(dr),
-          [schema.lineKeys.credit]: Number(cr),
+          // أرسل الوحدات الصغرى كسلاسل عشرية حتى لا يفقد JSON/Number دقة BigInt.
+          [schema.lineKeys.debit]: dr.toString(),
+          [schema.lineKeys.credit]: cr.toString(),
         };
       });
 
@@ -517,7 +867,7 @@ export default function HomePage() {
     return <main className="min-h-screen flex items-center justify-center text-slate-400">جاري التحميل...</main>;
   }
 
-  if (!user) {
+  if (!user || isPasswordRecovery) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
@@ -531,6 +881,8 @@ export default function HomePage() {
             </div>
           </div>
 
+          {!isPasswordRecovery ? (
+            <>
           <div className="grid grid-cols-2 gap-2 mb-5 bg-slate-950 p-1 rounded-xl">
             <button
               type="button"
@@ -588,13 +940,38 @@ export default function HomePage() {
               {busy ? "جاري التنفيذ..." : authMode === "login" ? "دخول إلى النظام" : "إنشاء الحساب"}
             </button>
           </form>
+          <div className="mt-3 flex flex-wrap justify-between gap-3 text-xs">
+            {authMode === "login" && (
+              <button type="button" disabled={busy} onClick={() => void handleForgotPassword()} className="text-blue-400 hover:text-blue-300 disabled:opacity-50">نسيت كلمة المرور؟</button>
+            )}
+            {authMode === "login" && (
+              <button type="button" disabled={busy} onClick={() => void handleResendConfirmation()} className="text-slate-400 hover:text-white disabled:opacity-50">إعادة إرسال تأكيد البريد</button>
+            )}
+          </div>
+            </>
+          ) : (
+            <>
+            {msg && (
+              <div role="status" className={`mb-4 p-3 rounded-xl text-sm ${msg.type === "err" ? "bg-rose-950/70 text-rose-300 border border-rose-500/30" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"}`}>
+                {msg.text}
+              </div>
+            )}
+            <form onSubmit={handlePasswordUpdate} className="space-y-4">
+              <h2 className="font-semibold text-lg">تعيين كلمة مرور جديدة</h2>
+              <p className="text-sm text-slate-400">أدخل كلمة المرور الجديدة مرتين لتأكيدها.</p>
+              <input type="password" required minLength={8} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-3 text-sm" dir="ltr" />
+              <input type="password" required minLength={8} autoComplete="new-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-3 text-sm" dir="ltr" />
+              <button disabled={busy} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl text-sm">{busy ? "جارٍ الحفظ..." : "حفظ كلمة المرور الجديدة"}</button>
+            </form>
+            </>
+          )}
         </div>
       </main>
     );
   }
 
   return (
-    <div dir={dir} className="max-w-5xl mx-auto p-4 pb-16 space-y-5">
+    <div dir={dir} className="sama-app-shell w-full max-w-[1600px] mx-auto px-3 py-4 sm:px-5 lg:px-8 lg:py-6 pb-24 space-y-5">
       {/* Header */}
       <header className="sama-clean-topbar sama-royal-header bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -611,7 +988,7 @@ export default function HomePage() {
           {orgs.length > 0 && (
             <select
               value={activeOrgId}
-              onChange={(e) => setActiveOrgId(e.target.value)}
+              onChange={(e) => switchOrganization(e.target.value)}
               className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm"
             >
               {orgs.map((o) => (
@@ -620,6 +997,28 @@ export default function HomePage() {
                 </option>
               ))}
             </select>
+          )}
+          {activeOrgId && currencies.length > 0 && (
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs">
+              <span className="text-slate-500 whitespace-nowrap">عملة الإدخال</span>
+              <select
+                value={currencyDefault}
+                disabled={organizationCurrencySchemaMissing}
+                onChange={async (e) => {
+                  const next = e.target.value;
+                  setCurrencyDefault(next);
+                  const { error } = await supabase.rpc("set_organization_currencies", {
+                    p_org: activeOrgId, p_enabled_codes: enabledCurrencyCodes, p_default_code: next,
+                  });
+                  if (error) { notify("err", error.message); return; }
+                  await loadBase();
+                }}
+                className="border-0 bg-transparent px-1 py-1 text-xs"
+                aria-label="عملة الإدخال الافتراضية"
+              >
+                {currencies.map((cc) => <option key={cc.code} value={cc.code}>{cc.code}</option>)}
+              </select>
+            </label>
           )}
           <select
             value={mode}
@@ -653,6 +1052,12 @@ export default function HomePage() {
         </div>
       </header>
 
+      {organizationCurrencySchemaMissing && (
+        <div role="status" className="p-3.5 rounded-xl text-sm flex items-start gap-2 bg-amber-50 text-amber-900 border border-amber-200">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>جدول organization_currencies غير ظاهر حالياً عبر واجهة قاعدة البيانات؛ قد يكون ترحيل العملات غير مطبق أو قد يحتاج مخطط PostgREST إلى تحديث. يستمر التطبيق بالعملة الأساسية فقط؛ تحقّق من ترحيلات 0012 إلى 0016، أو حدّث المخطط إذا كان الجدول موجوداً.</span>
+        </div>
+      )}
       {msg && (
         <div className={`p-3.5 rounded-xl text-sm flex items-start gap-2 ${msg.type === "err" ? "bg-rose-950/70 text-rose-300 border border-rose-500/30" : "bg-emerald-950/70 text-emerald-300 border border-emerald-500/30"}`}>
           {msg.type === "err" ? <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
@@ -696,20 +1101,25 @@ export default function HomePage() {
       ) : (
         <>
           {/* القائمة الرئيسية (حسب نمط الحساب والمواصفات) */}
-          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="main">
+          <nav className="sama-main-nav" aria-label="main">
             {navItems.map((item) => {
               const active = section === item.id;
+              const ItemIcon = NAV_ICONS[item.id];
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  data-nav-id={item.id}
                   onClick={() => setSection(item.id)}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
+                  aria-current={active ? "page" : undefined}
+                  className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
                     active
-                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-300"
+                      ? "is-active bg-emerald-600/20 border-emerald-500 text-emerald-300"
                       : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {t(`nav.${item.id}`)}
+                  <span className="sama-nav-icon-tile"><ItemIcon className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" /></span>
+                  <span>{t(`nav.${item.id}`)}</span>
                   {item.status === "soon" && (
                     <span className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">{t("soon.badge")}</span>
                   )}
@@ -718,12 +1128,16 @@ export default function HomePage() {
             })}
             {isOwner && (
               <button
+                type="button"
+                data-nav-id="owner"
                 onClick={() => setSection("owner" as NavId)}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
-                  (section as string) === "owner" ? "bg-emerald-600/20 border-emerald-500 text-emerald-300" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                aria-current={(section as string) === "owner" ? "page" : undefined}
+                className={`sama-nav-item flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium border transition ${
+                  (section as string) === "owner" ? "is-active bg-emerald-600/20 border-emerald-500 text-emerald-300" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                 }`}
               >
-                لوحة المالك
+                <span className="sama-nav-icon-tile sama-nav-icon-tile--crown"><Crown className="sama-nav-icon w-[18px] h-[18px] shrink-0" aria-hidden="true" /></span>
+                <span>لوحة المالك</span>
               </button>
             )}
           </nav>
@@ -926,6 +1340,38 @@ export default function HomePage() {
                   </select>
                   <button className="bg-emerald-600 hover:bg-emerald-500 py-2 rounded-xl text-sm">إضافة صندوق</button>
                 </form>
+                <form onSubmit={handleCashboxTransfer} className="rounded-2xl border border-slate-700 bg-slate-950/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-bold text-sm">تحويل داخلي بين الصناديق</h3>
+                      <p className="text-[11px] text-slate-400 mt-1">قيد مزدوج بين أصلين: لا يغيّر الإيرادات أو المصروفات أو صافي الربح.</p>
+                    </div>
+                    <span className="text-[10px] rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-300">بدون أثر على الربح</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
+                    <select required value={transferSourceId} disabled={Boolean(transferRequestKey)} onChange={(e) => { setTransferSourceId(e.target.value); setTransferTargetId(""); }} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+                      <option value="">من الصندوق المصدر</option>
+                      {cashboxes.map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name} · {cashbox.currency}</option>)}
+                    </select>
+                    <select required value={transferTargetId} disabled={Boolean(transferRequestKey) || !transferSourceId} onChange={(e) => setTransferTargetId(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+                      <option value="">إلى الصندوق المستلم</option>
+                      {cashboxes.filter((cashbox) => {
+                        const source = cashboxes.find((item) => item.id === transferSourceId);
+                        return source && source.branch_id !== null && cashbox.branch_id !== null && cashbox.id !== source.id && cashbox.branch_id === source.branch_id && cashbox.currency === source.currency;
+                      }).map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name}</option>)}
+                    </select>
+                    <input required value={transferAmount} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferAmount(e.target.value)} inputMode="decimal" placeholder="مبلغ التحويل" className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                    <input required type="date" value={transferDate} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferDate(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                    <input value={transferMemo} disabled={Boolean(transferRequestKey)} onChange={(e) => setTransferMemo(e.target.value)} maxLength={180} placeholder="ملاحظة (اختياري)" className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-400">التحويل متاح حالياً بين صندوقين في الفرع نفسه وبالعملة نفسها. اختر حسابين نشطين من الأصول.</p>
+                    <button disabled={busy || !canPost || !transferSourceId || !transferTargetId} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 px-4 py-2 rounded-xl text-sm font-semibold">
+                      {busy ? "جارٍ ترحيل التحويل..." : transferRequestKey ? "إعادة المحاولة الآمنة" : "تأكيد التحويل"}
+                    </button>
+                  </div>
+                  {transferRequestKey && <p className="text-[11px] text-amber-300">هناك محاولة تحويل لم يصل تأكيدها. الحقول مقفلة؛ أعد الإرسال بالبيانات نفسها حتى يعيد النظام النتيجة دون إنشاء تحويل مكرر.</p>}
+                </form>
                 <div className="grid sm:grid-cols-3 gap-2">
                   {cashboxes.map((cb) => (
                     <div key={cb.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm">
@@ -939,7 +1385,7 @@ export default function HomePage() {
           )}
 
           {/* TAB 3: JOURNAL ENTRIES */}
-          {(section === "accounting" || section === "reports") && <CompleteLedgerView orgId={activeOrgId} defaultCurrency={(orgs.find((o) => o.id === activeOrgId) as { base_currency?: string } | undefined)?.base_currency ?? "USD"} currencies={currencies} />}
+          {(section === "accounting" || section === "reports") && <CompleteLedgerView orgId={activeOrgId} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} currencies={currencies} />}
           {section === "accounting" && (
             <div className="space-y-4">
               <form onSubmit={handlePostJournal} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
@@ -1203,8 +1649,8 @@ export default function HomePage() {
 
           {section === "ai" && <SmartAiHub mode="ai" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
           {section === "contacts" && <DebtsProPanel orgId={activeOrgId} role={role} branches={branches} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
-          {section === "inventory" && <InventoryView orgId={activeOrgId} role={role} currencies={currencies} notify={notify} />}
-          {(section === "sales" || section === "purchases") && <InvoicesView kind={section === "purchases" ? "purchase" : "sales"} orgId={activeOrgId} userId={user.id} role={role} branches={branches} accounts={accounts} currencies={currencies} notify={notify} askConfirm={askConfirm} onPosted={() => void loadOrgData(activeOrgId)} />}
+          {section === "inventory" && <InventoryView orgId={activeOrgId} role={role} branches={branches} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} />}
+          {(section === "sales" || section === "purchases") && <InvoicesView kind={section === "purchases" ? "purchase" : "sales"} orgId={activeOrgId} userId={user.id} role={role} branches={branches} accounts={accounts} cashboxes={cashboxes} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} askConfirm={askConfirm} onPosted={() => void loadOrgData(activeOrgId)} />}
           {/* وحدات مخططة ولم تُبنَ بعد: لا تُعرض كمكتملة */}
           {navItems.find((n) => n.id === section)?.status === "soon" && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
@@ -1262,8 +1708,50 @@ export default function HomePage() {
 
           {/* فحص شامل للنظام: يعتمد على البيانات المحمّلة فقط (قراءة، لا يغيّر شيئاً) */}
           {section === "settings" && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-              <h3 className="font-bold text-sm">فحص شامل للعمليات</h3>
+            <div className="space-y-4">
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-sm">إعدادات العملات الدولية</h3>
+                    <p className="text-xs text-slate-500 mt-1">اختر العملات التي تستخدمها المنشأة، وحدد العملة الافتراضية للمعاملات الجديدة.</p>
+                  </div>
+                  <span className="text-xs rounded-full bg-blue-50 text-blue-700 border border-blue-100 px-3 py-1">Base: {activeOrg?.base_currency ?? "—"}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 max-h-[420px] overflow-y-auto">
+                  {currencyCatalog.map((cc) => {
+                    const checked = enabledCurrencyCodes.includes(cc.code);
+                    const base = cc.code === activeOrg?.base_currency;
+                    return (
+                      <label key={cc.code} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 bg-white hover:bg-slate-50">
+                        <input type="checkbox" checked={checked || base} disabled={organizationCurrencySchemaMissing || base || (cc.is_active === false && !checked)} onChange={(e) => toggleOrganizationCurrency(cc.code, e.target.checked)} className="w-4 h-4" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-sm">{cc.display_name ?? cc.code}</span>
+                          <span className="block text-xs text-slate-500" dir="ltr">{cc.code} · {cc.symbol ?? cc.code} · {cc.decimals} decimals</span>
+                        </span>
+                        {base ? <span className="text-[10px] font-bold text-blue-700">الأساسية</span> : cc.is_active === false ? <span className="text-[10px] font-bold text-amber-700">تاريخية</span> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="sm:col-span-2 text-xs space-y-1">
+                    <span className="block font-semibold text-slate-600">العملة الافتراضية للمعاملات الجديدة</span>
+                    <select value={currencyDefault} disabled={organizationCurrencySchemaMissing} onChange={(e) => setCurrencyDefault(e.target.value)} className="w-full px-3 py-2 border rounded-xl">
+                      {currencyCatalog.filter((cc) => enabledCurrencyCodes.includes(cc.code) || cc.code === activeOrg?.base_currency).map((cc) => (
+                        <option key={cc.code} value={cc.code}>{cc.code} — {cc.display_name ?? cc.code}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button disabled={savingCurrencies || organizationCurrencySchemaMissing} onClick={() => void handleSaveCurrencySettings()} className="self-end bg-blue-600 text-white rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50">
+                    {savingCurrencies ? "جارٍ الحفظ..." : "حفظ إعدادات العملات"}
+                  </button>
+                </div>
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl p-3">
+                  ملاحظة محاسبية: العملة الأساسية لا تتغير هنا. هذه الإعدادات تحدد العملات المسموح بها والعملة الافتراضية فقط؛ لا تنفذ تحويلاً تلقائياً ولا تعيد تفسير الأرصدة التاريخية.
+                </p>
+              </section>
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h3 className="font-bold text-sm">فحص شامل للعمليات</h3>
               {[
                 { ok: Object.values(trial.totals).every((x) => x.balanced), label: "ميزان المراجعة متوازن لكل عملة" },
                 { ok: trial.orphanAccounts.length === 0, label: "كل الحركات على حسابات معروفة" },
@@ -1276,6 +1764,7 @@ export default function HomePage() {
                   <span aria-hidden>{c.ok ? "✓" : "✗"}</span>{c.label}
                 </p>
               ))}
+              </section>
             </div>
           )}
 

@@ -88,21 +88,19 @@ Deno.serve(async (req) => {
       return jsonRes({ error: `Unauthorized: ${userErr?.message ?? "invalid session"}` }, 401);
     }
 
-    // 1. فحص الحصة اليومية (مع مرونة في حال لم تُشغّل دالة الحصة بعد)
-    let quota: Record<string, unknown> = { allowed: true, used: 1, limit: 100, remaining: 99 };
+    // 1. فحص الحصة اليومية: رفض افتراضي عند غياب الدالة أو فشلها أو تجاوز الحد.
     const qRes = await sb.rpc("consume_ai_quota", {
       p_org: orgId,
       p_mode: mode,
       p_model: Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite",
     });
-    if (qRes.error) {
-      const m = qRes.error.message ?? "";
-      if (!m.includes("Could not find the function") && !m.includes("does not exist")) {
-        return jsonRes({ error: `Quota: ${m}` }, 403);
-      }
-    } else if (qRes.data) {
-      quota = qRes.data as Record<string, unknown>;
+    if (qRes.error || !qRes.data || typeof qRes.data !== "object" ||
+        Array.isArray(qRes.data) || (qRes.data as Record<string, unknown>).allowed !== true) {
+      return jsonRes({
+        error: qRes.error ? `Quota check failed: ${qRes.error.message}` : "AI quota exceeded or quota response invalid",
+      }, qRes.error ? 503 : 429);
     }
+    const quota = qRes.data as Record<string, unknown>;
 
     // 2. جلب بيانات الشركة الحية (عبر get_ai_org_context أو مباشرةً عبر RLS عند الحاجة)
     let ctx: Record<string, unknown> | null = null;

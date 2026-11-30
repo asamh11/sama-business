@@ -1,0 +1,117 @@
+/* Sama Business — Visual Refresh 01
+ * Presentation-only layer. No application logic, data, or accounting behavior.
+ */
+:root {
+  color-scheme: light;
+  --sama-vr-bg: #f5f7fb;
+  --sama-vr-surface: #ffffff;
+  --sama-vr-ink: #172b4d;
+  --sama-vr-muted: #64748b;
+  --sama-vr-line: #e7ecf3;
+  --sama-vr-blue: #2869db;
+  --sama-vr-blue-soft: #edf4ff;
+  --sama-vr-green: #13845b;
+  --sama-vr-green-soft: #eaf8f1;
+  --sama-vr-red: #c43d4b;
+  --sama-vr-red-soft: #fff0f1;
+  --sama-vr-amber: #b96a16;
+  --sama-vr-amber-soft: #fff6e9;
+  --sama-vr-violet: #7654c8;
+  --sama-vr-violet-soft: #f2efff;
+  --sama-vr-radius: 18px;
+  --sama-vr-shadow: 0 8px 26px -18px rgba(23,43,77,.22), 0 1px 3px rgba(23,43,77,.045);
+}
+html, body { background: var(--sama-vr-bg); color: var(--sama-vr-ink); }
+body { letter-spacing: 0; text-rendering: optimizeLegibility; }
+::selection { background: #dce9ff; color: #173b70; }
+:focus-visible { outline: 3px solid rgba(40,105,219,.32); outline-offset: 2px; }
+
+/* Content surfaces: subtle depth, consistent corners, no heavy borders. */
+main .bg-white, main [class~="rounded-xl"], main [class~="rounded-2xl"] {
+  border-color: var(--sama-vr-line);
+}
+main .bg-white, main .sama-kpi-card, main .sama-royal-hero + section {
+  box-shadow: var(--sama-vr-shadow);
+}
+main [class*="rounded-"][class*="border"] { border-color: var(--sama-vr-line); }
+main .sama-kpi-card { border-radius: var(--sama-vr-radius); padding: 1rem; }
+main .sama-royal-hero { border-radius: 22px; }
+
+/* Clear type hierarchy and tabular financial figures. */
+main h1 { letter-spacing: -.025em; }
+main h2, main h3 { letter-spacing: -.015em; }
+main .font-mono, main td, main th, main input[inputmode="decimal"],
+main input[type="number"] { font-variant-numeric: tabular-nums lining-nums; }
+main .text-emerald-400, main .text-emerald-500, main .text-green-600,
+main .text-green-700 { color: var(--sama-vr-green) !important; }
+main .text-rose-300, main .text-rose-400, main .text-rose-500,
+main .text-red-600, main .text-red-700 { color: var(--sama-vr-red) !important; }
+main .text-amber-300, main .text-amber-400, main .text-amber-500,
+main .text-orange-600 { color: var(--sama-vr-amber) !important; }
+main .text-violet-500, main .text-purple-600, main .text-indigo-600 {
+  color: var(--sama-vr-violet) !important;
+}
+main .text-blue-500, main .text-blue-600, main .text-indigo-500 {
+  color: var(--sama-vr-blue) !important;
+}
+
+/* Icon language: consistent stroke and gentle contextual icon tiles. */
+main svg { flex-shrink: 0; }
+main button svg { stroke-width: 1.9; }
+main button, main a, main [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+main button { transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+main button:active { transform: translateY(1px); }
+main button:disabled { cursor: not-allowed; opacity: .58; }
+main button.bg-emerald-600, main button.bg-blue-600, main button.bg-indigo-600 {
+  box-shadow: 0 5px 14px -7px rgba(40,105,219,.72);
+}
+main button.bg-rose-600, main button.bg-red-600 {
+  box-shadow: 0 5px 14px -7px rgba(196,61,75,.48);
+}
+
+/* Tables: calm headers, legible rows, responsive horizontal scrolling. */
+main table { width: 100%; font-variant-numeric: tabular-nums; }
+main thead th { white-space: nowrap; letter-spacing: .01em; }
+main tbody tr { transition: background-color .12s ease; }
+main tbody tr:nth-child(even) { background: rgba(245,247,251,.46); }
+main tbody tr:hover { background: #eef4ff !important; }
+main td, main th { vertical-align: middle; }
+
+/* Inputs and selects: predictable touch target and visible keyboard focus. */
+main input, main select, main textarea {
+  min-height: 42px;
+  border-radius: 12px;
+}
+main textarea { min-height: 88px; }
+main input:focus, main select:focus, main textarea:focus {
+  border-color: var(--sama-vr-blue) !important;
+  box-shadow: 0 0 0 3px rgba(40,105,219,.12) !important;
+}
+
+/* Phone-first spacing and bottom navigation safe area. */
+@media (max-width: 640px) {
+  body { padding-bottom: max(104px, calc(84px + env(safe-area-inset-bottom))) !important; }
+  .sama-app-shell { padding-inline: 12px !important; }
+  main { min-width: 0; }
+  main .sama-royal-hero { border-radius: 18px !important; }
+  nav[aria-label="main"] {
+    padding-bottom: calc(9px + env(safe-area-inset-bottom)) !important;
+    background: rgba(255,255,255,.94) !important;
+    border-color: rgba(220,228,240,.9) !important;
+    backdrop-filter: blur(18px) saturate(1.35);
+  }
+  nav[aria-label="main"] button { min-height: 44px; }
+}
+@media (min-width: 1024px) {
+  main { padding-bottom: 2rem; }
+  main .sama-kpi-card { padding: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+@media (prefers-color-scheme: dark) {
+  /* Deliberately retain the established light enterprise theme until a complete,
+     tested dark palette is introduced; avoids unreadable mixed-theme screens. */
+}

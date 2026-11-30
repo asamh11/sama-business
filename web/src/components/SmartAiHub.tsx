@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldCheck, Sparkles, Tren
 import { supabase } from "@/lib/supabase";
 import { invokeAiCfo, invokeAiCommand, type AiCommandResult, type AiQuota } from "@/lib/aiBrain";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
 type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -25,7 +26,9 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, notify, askConfirm, onReload }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
   const [cmd, setCmd] = useState("");
   const [quota, setQuota] = useState<AiQuota | null>(null);
   const [modelName, setModelName] = useState<string>("");
@@ -44,19 +47,41 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
 
   const loadSmartData = useCallback(async () => {
     if (!orgId) return;
-    const [cRes, pRes, sRes] = await Promise.all([
-      supabase.from("contacts").select("id,name,phone,balance_minor,currency").eq("org_id", orgId).order("balance_minor", { ascending: false }),
+    const requestId = ++loadRequestRef.current;
+    const [dRes, pRes] = await Promise.all([
+      supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("products").select("id,name,track_stock").eq("org_id", orgId),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
     ]);
-    setContacts((cRes.data as ContactRow[]) ?? []);
+    if (requestId !== loadRequestRef.current) return;
+    const debtRows = (dRes.data as { contacts?: ContactRow[] } | null)?.contacts ?? [];
+    setContacts(debtRows);
     setProducts((pRes.data as ProductBrief[]) ?? []);
-    const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
-    setStock(sm);
-  }, [orgId]);
 
-  useEffect(() => { void loadSmartData(); }, [loadSmartData]);
+    if (!selectedBranchId) {
+      setStock({});
+      return;
+    }
+
+    const sRes = await supabase.from("v_stock_on_hand_by_branch")
+      .select("product_id,qty_milli")
+      .eq("org_id", orgId)
+      .eq("branch_id", selectedBranchId);
+    if (requestId !== loadRequestRef.current) return;
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
+    const sm: Record<string, string> = {};
+    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
+      sm[r.product_id] = r.qty_milli;
+    }
+    setStock(sm);
+  }, [orgId, selectedBranchId]);
+
+  useEffect(() => {
+    void loadSmartData();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadSmartData]);
+  useEffect(() => {
+    setSelectedBranchId((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
 
   async function runAutoBootstrap() {
     setBusy(true);
@@ -74,7 +99,8 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
     }
     const curr = pickCurr(parsed.currency);
     const d = decOf(curr);
-    const br = branches[0]?.id;
+    const br = selectedBranchId;
+    if (!br) return notifyRef.current("err", "اختر فرع العمليات قبل اعتماد الأمر الذكي.");
     askConfirm(
       "اعتماد أمر Gemini الذكي",
       `${parsed.summary_ar} — المبلغ: ${parsed.amount ?? "—"} ${curr}. تنفيذ وترحيل القيد بدقة BigInt 100%؟`,
@@ -213,6 +239,13 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
     const needsSetup = branches.length === 0 || accounts.length < 5;
     return (
       <div className="space-y-3 mb-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E4EAF2] bg-white px-3 py-2">
+          <label htmlFor="smart-operation-branch-home" className="text-xs font-semibold text-[#68778D]">فرع العمليات الذكية</label>
+          <select id="smart-operation-branch-home" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 rounded-lg border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2 text-xs text-[#152743]">
+            <option value="">{branches.length > 1 ? "اختر الفرع" : "لا يوجد فرع"}</option>
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </div>
         {needsSetup && canAdmin && (
           <div className="bg-white border border-[#E4EAF2] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div className="space-y-1">
@@ -269,6 +302,13 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
 
   return (
     <div className="bg-white border border-[#E4EAF2] rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="smart-operation-branch" className="text-xs font-semibold text-[#68778D]">فرع العمليات الذكية</label>
+        <select id="smart-operation-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 rounded-lg border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2 text-xs text-[#152743]">
+          <option value="">{branches.length > 1 ? "اختر الفرع" : "لا يوجد فرع"}</option>
+          {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </select>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAF2] pb-3">
         <div>
           <h2 className="font-bold text-base text-[#152743] flex items-center gap-2"><Sparkles className="w-5 h-5 text-[#2869DB]" /> المستشار المالي التنفيذي (Gemini AI CFO)</h2>

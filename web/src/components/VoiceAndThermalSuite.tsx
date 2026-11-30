@@ -7,12 +7,13 @@ import {
 import { supabase } from "@/lib/supabase";
 import { invokeAiCommand, invokeAiOcr, type AiCommandResult, type AiOcrResult } from "@/lib/aiBrain";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { resolveBranchSelection } from "@/lib/branch-selection";
 
 type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number };
 type ProductRow = {
   id: string; sku: string; name: string; unit: string; currency: string;
-  price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean;
+  price_minor: string; cost_minor: string; tax_bp: number; track_stock: boolean;
 };
 type CartItem = {
   product_id: string; sku: string; name: string; currency: string;
@@ -58,12 +59,15 @@ function playBeep() {
 }
 
 export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify, onReload }: Props) {
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   const [voiceMode, setVoiceMode] = useState(false);
   const [listening, setListening] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [pendingCmd, setPendingCmd] = useState<AiCommandResult | null>(null);
   const [pendingOcr, setPendingOcr] = useState<AiOcrResult | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
 
   const [panel, setPanel] = useState<PanelMode>("none");
   const [camActive, setCamActive] = useState(false);
@@ -98,6 +102,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
   const productsRef = useRef<ProductRow[]>(products);
   productsRef.current = products;
+  const loadRequestRef = useRef(0);
 
   const canOperate = role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false;
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
@@ -108,22 +113,45 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   }, []);
 
   useEffect(() => {
+    setSelectedBranchId((current) => resolveBranchSelection(current, branches));
+  }, [branches]);
+
+  useEffect(() => {
     if (currencies[0] && !currencies.some((c) => c.code === inCurr)) setInCurr(currencies[0].code);
   }, [currencies, inCurr]);
 
   const loadProducts = useCallback(async () => {
     if (!orgId) return;
-    const [pRes, sRes] = await Promise.all([
-      supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId),
-      supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
-    ]);
+    const requestId = ++loadRequestRef.current;
+    const pRes = await supabase.from("v_products_safe")
+      .select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock")
+      .eq("org_id", orgId);
+    if (requestId !== loadRequestRef.current) return;
+    if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as ProductRow[]) ?? []);
-    const sm: Record<string, string> = {};
-    for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) sm[r.product_id] = r.qty_milli;
-    setStockMap(sm);
-  }, [orgId]);
 
-  useEffect(() => { void loadProducts(); }, [loadProducts]);
+    if (!selectedBranchId) {
+      setStockMap({});
+      return;
+    }
+
+    const sRes = await supabase.from("v_stock_on_hand_by_branch")
+      .select("product_id,qty_milli")
+      .eq("org_id", orgId)
+      .eq("branch_id", selectedBranchId);
+    if (requestId !== loadRequestRef.current) return;
+    if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
+    const sm: Record<string, string> = {};
+    for (const row of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
+      sm[row.product_id] = row.qty_milli;
+    }
+    setStockMap(sm);
+  }, [orgId, selectedBranchId]);
+
+  useEffect(() => {
+    void loadProducts();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadProducts]);
 
   const speakAr = useCallback((text: string) => {
     if (!voiceMode || typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -313,10 +341,10 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   async function saveOcrInvoice(kind: "sales" | "purchase", autoPost: boolean) {
     if (!pendingOcr) return;
-    const br = branches[0]?.id;
+    const br = selectedBranchId;
     const { data: uData } = await supabase.auth.getUser();
     const uid = uData.user?.id;
-    if (!br || !uid) return notify("err", "تأكد من التهيئة الذكية (وجود فرع) وتسجيل الدخول");
+    if (!br || !uid) return notify("err", "اختر فرعاً صالحاً وتأكد من تسجيل الدخول قبل حفظ الفاتورة.");
     try {
       const curr = pickCurr(pendingOcr.currency);
       const d = decOf(curr);
@@ -375,8 +403,8 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   async function postOcrAsExpense() {
     if (!pendingOcr) return;
-    const br = branches[0]?.id;
-    if (!br) return notify("err", "اضغط التهيئة الذكية أولاً لإنشاء الفرع");
+    const br = selectedBranchId;
+    if (!br) return notify("err", "اختر فرع العمليات أولاً.");
     try {
       const curr = pickCurr(pendingOcr.currency);
       const amt = parseMinor(pendingOcr.total_amount || "0", decOf(curr));
@@ -397,7 +425,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   async function submitBarcodeStockIn(e: FormEvent) {
     e.preventDefault();
-    const br = branches[0]?.id;
+    const br = selectedBranchId;
     if (!br) return notify("err", "اضغط التهيئة الذكية أولاً لإنشاء الفرع");
     try {
       const d = decOf(inCurr);
@@ -424,10 +452,10 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   async function confirmBarcodeQuickSale() {
     if (!saleCart.length) return notify("err", "امسح باركود منتج واحد على الأقل أولاً");
-    const br = branches[0]?.id;
+    const br = selectedBranchId;
     const { data: uData } = await supabase.auth.getUser();
     const uid = uData.user?.id;
-    if (!br || !uid) return notify("err", "تأكد من وجود فرع وتسجيل الدخول");
+    if (!br || !uid) return notify("err", "اختر فرع العمليات وتأكد من تسجيل الدخول.");
     if (salePayMode === "credit" && !saleParty.trim()) return notify("err", "اكتب اسم العميل للبيع الآجل");
     try {
       const curr = saleCart[0].currency;
@@ -483,7 +511,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   async function executePendingCommand() {
     if (!pendingCmd) return;
-    const br = branches[0]?.id;
+    const br = selectedBranchId;
     const curr = pickCurr(pendingCmd.currency);
     const d = decOf(curr);
     setAiBusy(true);
@@ -579,6 +607,13 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
 
   return (
     <div className="bg-white border border-[#E4EAF2] rounded-2xl p-3.5 sm:p-4 space-y-3 mb-4 shadow-xs">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2">
+        <label htmlFor="voice-operation-branch" className="text-xs font-semibold text-[#68778D]">فرع الترحيل</label>
+        <select id="voice-operation-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 rounded-lg border border-[#E4EAF2] bg-white px-3 py-2 text-xs text-[#152743]">
+          <option value="">{branches.length > 1 ? "اختر الفرع قبل الترحيل" : "لا يوجد فرع"}</option>
+          {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </select>
+      </div>
       {/* شريط الأزرار الذكي (بدون كاميرا حرارية: صوت + قراءة فواتير OCR + باركود مخزون + باركود بيع) */}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => openPanelMode("invoice_ocr")} className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${panel === "invoice_ocr" ? "bg-[#2869DB] text-white" : "bg-[#F7F9FC] text-[#152743] border border-[#E4EAF2]"}`}>

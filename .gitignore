@@ -10,7 +10,8 @@ supabase/.temp/
 web/node_modules/
 web/.next/
 web/.env.local
-
+web/android/
+web/ios/
 web/out/
 .env.local
 web/.next

@@ -1,12 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, BarChart3, CheckCircle2, Clock, Gauge, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor } from "@/lib/money";
 
 type Currency = { code: string; decimals: number };
 type Period = "today" | "7d" | "30d" | "all";
-type InvRow = { kind: string; status: string; total_minor: string | number; currency: string; issue_date: string };
+type InvRow = { kind: string; status: string; total_minor: string; currency: string; issue_date: string };
 type AuditRow = { id: number; action: string; entity: string; at: string };
 type Props = { orgId: string; currencies: Currency[]; branchesCount: number; accountsCount: number };
 
@@ -29,13 +29,16 @@ function cutoffISO(period: Period): string | null {
 }
 
 export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsCount }: Props) {
+  const loadRequestRef = useRef(0);
   const [period, setPeriod] = useState<Period>("30d");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [latencyMs, setLatencyMs] = useState<number>(0);
   const [invoices, setInvoices] = useState<InvRow[]>([]);
   const [entriesDates, setEntriesDates] = useState<string[]>([]);
   const [movesDates, setMovesDates] = useState<string[]>([]);
   const [productsCount, setProductsCount] = useState(0);
+  const [trackedProductsCount, setTrackedProductsCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [contactsTotal, setContactsTotal] = useState(0);
   const [contactsSettled, setContactsSettled] = useState(0);
@@ -45,34 +48,53 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
 
   const loadMetrics = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
+    setLoadError(null);
+    setInvoices([]); setEntriesDates([]); setMovesDates([]); setProductsCount(0); setTrackedProductsCount(0); setLowStockCount(0);
+    setContactsTotal(0); setContactsSettled(0); setAudits([]);
     const t0 = performance.now();
-    const [invR, jeR, mvR, prR, stR, ctR, auR] = await Promise.all([
-      supabase.from("invoices").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).limit(500),
-      supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).limit(500),
-      supabase.from("stock_movements").select("created_at").eq("org_id", orgId).limit(500),
+    const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
+      supabase.from("v_invoices_safe").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).order("issue_date", { ascending: false }).limit(500),
+      supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).order("entry_date", { ascending: false }).limit(500),
+      supabase.from("stock_movements").select("created_at").eq("org_id", orgId).order("created_at", { ascending: false }).limit(500),
       supabase.from("products").select("id,track_stock").eq("org_id", orgId),
       supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
-      supabase.from("contacts").select("balance_minor").eq("org_id", orgId),
+      supabase.from("contacts").select("id").eq("org_id", orgId),
+      supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(50),
     ]);
-    setLatencyMs(Math.max(1, Math.round(performance.now() - t0)));
+    if (requestId !== loadRequestRef.current) return;
+    const elapsed = Math.max(1, Math.round(performance.now() - t0));
+    setLatencyMs(elapsed);
+    const failed = [invR, jeR, mvR, prR, stR, ctR, debtR, auR].find((result) => result.error);
+    if (failed?.error) {
+      setLoadError(`تعذر تحميل بعض بيانات القياس: ${failed.error.message}`);
+      setBusy(false);
+      return;
+    }
     setInvoices((invR.data as InvRow[]) ?? []);
     setEntriesDates(((jeR.data as Array<{ entry_date: string }>) ?? []).map((x) => x.entry_date));
     setMovesDates(((mvR.data as Array<{ created_at: string }>) ?? []).map((x) => x.created_at.slice(0, 10)));
     const prods = (prR.data as Array<{ id: string; track_stock: boolean }>) ?? [];
     setProductsCount(prods.length);
+    setTrackedProductsCount(prods.filter((product) => product.track_stock).length);
     const sm: Record<string, bigint> = {};
     for (const r of (stR.data as Array<{ product_id: string; qty_milli: string }>) ?? []) sm[r.product_id] = BigInt(r.qty_milli);
     setLowStockCount(prods.filter((p) => p.track_stock && (sm[p.id] ?? ZERO) <= BigInt(5000)).length);
-    const cts = (ctR.data as Array<{ balance_minor: string | number }>) ?? [];
-    setContactsTotal(cts.length);
-    setContactsSettled(cts.filter((c) => BigInt(c.balance_minor) === ZERO).length);
+    const allContacts = (ctR.data as Array<{ id: string }>) ?? [];
+    const openContacts = (debtR.data as { contacts?: Array<{ id: string }> } | null)?.contacts ?? [];
+    const openIds = new Set(openContacts.map((c) => c.id));
+    setContactsTotal(allContacts.length);
+    setContactsSettled(debtR.error ? 0 : allContacts.filter((c) => !openIds.has(c.id)).length);
     setAudits((auR.data as AuditRow[]) ?? []);
     setBusy(false);
   }, [orgId]);
 
-  useEffect(() => { void loadMetrics(); }, [loadMetrics]);
+  useEffect(() => {
+    void loadMetrics();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadMetrics]);
   const cut = cutoffISO(period);
   const inRange = (iso: string) => !cut || iso.slice(0, 10) >= cut;
 
@@ -91,26 +113,32 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     return parts.length ? parts.join(" | ") : "0";
   };
 
-  const salesPct = sales.length ? Math.round((salesPosted.length / sales.length) * 100) : 100;
-  const purPct = purchases.length ? Math.round((purchasesPosted.length / purchases.length) * 100) : 100;
-  const stockPct = productsCount ? Math.round(((productsCount - lowStockCount) / productsCount) * 100) : 100;
-  const collectPct = contactsTotal ? Math.round((contactsSettled / contactsTotal) * 100) : 100;
+  const salesPct = sales.length ? Math.round((salesPosted.length / sales.length) * 100) : null;
+  const purPct = purchases.length ? Math.round((purchasesPosted.length / purchases.length) * 100) : null;
+  const stockPct = trackedProductsCount ? Math.round(((trackedProductsCount - lowStockCount) / trackedProductsCount) * 100) : null;
+  const collectPct = contactsTotal ? Math.round((contactsSettled / contactsTotal) * 100) : null;
 
-  let score = 40;
-  if (branchesCount > 0) score += 15;
-  if (accountsCount >= 5) score += 15;
-  if (entriesIn > 0) score += 10;
-  score += Math.round(((salesPct + stockPct + collectPct) / 300) * 20);
-  score = Math.min(100, score);
+  const measuredRates = [salesPct, purPct, stockPct, collectPct].filter((value): value is number => value !== null);
+  let score: number | null = busy || loadError ? null : 40;
+  if (score !== null) {
+    if (branchesCount > 0) score += 15;
+    if (accountsCount >= 5) score += 15;
+    if (entriesIn > 0) score += 10;
+    if (measuredRates.length) score += Math.round((measuredRates.reduce((sum, value) => sum + value, 0) / measuredRates.length) * 0.2);
+    score = Math.min(100, score);
+  }
 
   const cards = [
-    { title: "إجراءات المبيعات", count: `${salesPosted.length} / ${sales.length} مرحّلة`, sub: `القيمة: ${sumByCurr(salesPosted)}`, pct: salesPct },
-    { title: "إجراءات المشتريات", count: `${purchasesPosted.length} / ${purchases.length} مرحّلة`, sub: `القيمة: ${sumByCurr(purchasesPosted)}`, pct: purPct },
-    { title: "حركات المخزون", count: `${movesIn} حركة | ${productsCount} صنف`, sub: lowStockCount > 0 ? `${lowStockCount} أصناف قريبة من النفاد` : "كفاية المخزون ممتازة ✓", pct: stockPct },
-    { title: "القيود المحاسبية", count: `${entriesIn} قيد مرحّل`, sub: "توازن المدين والدائن 100% (BigInt)", pct: 100 },
-    { title: "تحصيل العملاء", count: `${contactsSettled} / ${contactsTotal} خالص`, sub: `نسبة التحصيل والالتزام ${collectPct}%`, pct: collectPct },
-    { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: `زمن قياس الاستجابة: ${latencyMs} ms`, pct: 100 },
+    { title: "إجراءات المبيعات", count: `${salesPosted.length} / ${sales.length} مرحّلة`, sub: `القيمة: ${sumByCurr(salesPosted)}`, pct: salesPct ?? 0, pctLabel: salesPct === null ? "—" : `${salesPct}%` },
+    { title: "إجراءات المشتريات", count: `${purchasesPosted.length} / ${purchases.length} مرحّلة`, sub: `القيمة: ${sumByCurr(purchasesPosted)}`, pct: purPct ?? 0, pctLabel: purPct === null ? "—" : `${purPct}%` },
+    { title: "حركات المخزون", count: `${movesIn} حركة | ${productsCount} صنف`, sub: lowStockCount > 0 ? `${lowStockCount} أصناف متتبعة بإجمالي رصيد عبر الفروع 5 وحدات أو أقل` : "لا توجد أصناف متتبعة دون حد 5 وحدات إجمالياً ✓", pct: stockPct ?? 0, pctLabel: stockPct === null ? "—" : `${stockPct}%` },
+    { title: "القيود المحاسبية", count: `${entriesIn} قيد مرحّل`, sub: "راجع ميزان المراجعة للتحقق من اتزان المدين والدائن", pct: 0, pctLabel: "غير مفحوص" },
+    { title: "الأطراف بلا ذمم مفتوحة", count: `${contactsSettled} / ${contactsTotal}`, sub: `نسبة الأطراف ذات الرصيد المفتوح الصفري ${collectPct === null ? "غير متاحة" : `${collectPct}%`}`, pct: collectPct ?? 0, pctLabel: collectPct === null ? "—" : `${collectPct}%` },
+    { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: "آخر 50 إجراء؛ نسبة التغطية غير محسوبة لعدم وجود إجمالي مرجعي", pct: 0, pctLabel: "—" },
   ];
+  const displayCards = busy || loadError
+    ? cards.map((card) => ({ ...card, count: busy ? "جارٍ القياس" : "غير متاح", sub: busy ? "يتم تحميل البيانات" : "تعذر تحميل البيانات", pct: 0, pctLabel: "—" }))
+    : cards;
 
   return (
     <div className="space-y-4 my-4">
@@ -118,7 +146,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-base flex items-center gap-2"><BarChart3 className="w-5 h-5" /> مقياس الأداء وجميع الإجراءات</h3>
-            <p className="text-xs text-slate-400">قياس فوري لكل عملية في النظام بالعدد والنسبة وزمن التنفيذ</p>
+            <p className="text-xs text-slate-400">مؤشرات تشغيلية من أحدث 500 فاتورة وقيد وحركة مخزون، وسجل التدقيق الأخير</p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {([["today", "اليوم"], ["7d", "7 أيام"], ["30d", "30 يوماً"], ["all", "الكل"]] as Array<[Period, string]>).map(([k, lbl]) => (
@@ -130,27 +158,29 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
           </div>
         </div>
 
+        {loadError && <p role="alert" className="rounded-xl border border-rose-700/60 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">{loadError} — تم إيقاف عرض المؤشرات غير الموثوقة.</p>}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-bold"><Gauge className="w-4 h-4" /> مؤشر الكفاءة العام</span>
-            <strong className="text-base">{score} / 100</strong>
+            <span className="flex items-center gap-1.5 font-bold"><Gauge className="w-4 h-4" /> مؤشر النشاط التقديري</span>
+            <strong className="text-base">{score === null ? "—" : `${score} / 100`}</strong>
           </div>
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold"><Clock className="w-4 h-4" /> سرعة الاستجابة</span>
-            <strong dir="ltr">{latencyMs} ms</strong>
+            <strong dir="ltr">{busy || loadError ? "—" : `${latencyMs} ms`}</strong>
           </div>
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold"><ShieldCheck className="w-4 h-4" /> دقة العمليات</span>
-            <strong>100% متوازن</strong>
+            <strong>يُراجع من ميزان المراجعة</strong>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {cards.map((c) => (
+          {displayCards.map((c) => (
             <div key={c.title} className="p-3.5 rounded-2xl border border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-sm">{c.title}</span>
-                <span className="text-xs font-bold">{c.pct}%</span>
+                <span className="text-xs font-bold">{c.pctLabel}</span>
               </div>
               <div className="text-xs font-semibold">{c.count}</div>
               <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
@@ -179,7 +209,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
             ))}
           </tbody>
         </table>
-        {auditsIn.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد إجراءات مسجلة في هذه الفترة بعد.</p>}
+        {busy ? <p className="text-xs text-slate-400 py-2">جارٍ تحميل سجل التدقيق...</p> : loadError ? <p className="text-xs text-rose-300 py-2">تعذر التحقق من سجل التدقيق بسبب خطأ التحميل.</p> : auditsIn.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد إجراءات مسجلة في هذه الفترة بعد.</p>}
       </div>
     </div>
   );
