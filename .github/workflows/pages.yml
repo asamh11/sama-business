@@ -1,8 +1,8 @@
 name: Deploy Sama Business to GitHub Pages
 
 on:
-  push:
-    branches: ["main", "feat/update-6-global-platform-v3"]
+  # Production deployment is intentionally manual. Merging code must not
+  # publish a frontend that may require unapplied Supabase migrations.
   workflow_dispatch:
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
           cache-dependency-path: "web/package-lock.json"
 
       - name: Install dependencies
-        run: npm --prefix web ci || npm --prefix web install
+        run: npm --prefix web ci
 
       - name: Build static app
         env:
