@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
       return jsonRes({ error: `Unauthorized: ${userErr?.message ?? "invalid session"}` }, 401);
     }
 
-    // 1. فحص الحصة اليومية: رفض افتراضي عند غياب الدالة أو فشلها أو تجاوز الحد.
+    // 1. حجز الحصة الشهرية ذرياً قبل الاتصال بالنموذج؛ فشل التحقق أو تجاوز الحد يوقف الطلب.
     const qRes = await sb.rpc("consume_ai_quota", {
       p_org: orgId,
       p_mode: mode,
