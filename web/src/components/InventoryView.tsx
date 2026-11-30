@@ -460,9 +460,9 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
                   <td className="py-2 font-mono">{p.sku}</td><td className="py-2 font-medium">{p.name}</td>
                   <td className="py-2 text-end font-semibold">{formatMinor(p.price_minor, d)} {p.currency}</td>
                   <td className="py-2 text-end">{formatMinor(p.cost_minor, d)}</td>
-                  <td className="py-2 text-end font-bold">{busy ? "جارٍ التحميل..." : p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
-                  <td className="py-2 text-end">{busy ? "جارٍ التحميل..." : p.track_stock ? `${fmtQty(unassignedStock[p.id] ?? "0")} ${p.unit}` : "—"}</td>
-                  {canEdit && <td className="py-2 text-end"><button type="button" onClick={() => beginEditProduct(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-sky-300"><Pencil className="w-3 h-3" /> تعديل</button></td>}
+                  <td className="py-2 text-end font-bold">{busy ? "جارٍ التحميل..." : loadError ? "غير متاح" : p.track_stock ? (selectedBranchId ? `${fmtQty(stock[p.id] ?? "0")} ${p.unit}` : "اختر فرعاً") : "خدمة"}</td>
+                  <td className="py-2 text-end">{busy ? "جارٍ التحميل..." : loadError ? "غير متاح" : p.track_stock ? `${fmtQty(unassignedStock[p.id] ?? "0")} ${p.unit}` : "—"}</td>
+                  {canEdit && !loadError && <td className="py-2 text-end"><button type="button" onClick={() => beginEditProduct(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-sky-300"><Pencil className="w-3 h-3" /> تعديل</button></td>}
                 </tr>
               );
             })}
