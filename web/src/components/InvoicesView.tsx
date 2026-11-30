@@ -33,6 +33,7 @@ const fmtQty = (q: string) => formatMinor(q, 3).replace(/\.0+$/, "").replace(/(\
 export function InvoicesView({ kind, orgId, userId, role, branches, accounts, currencies, cashboxes, defaultCurrency, notify, askConfirm, onPosted }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
@@ -85,6 +86,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
 
   const load = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
       supabase.from("products").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
@@ -94,6 +96,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
       supabase.from("contacts").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     if (iRes.error) notifyRef.current("err", `تعذر تحميل الفواتير: ${iRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
     const sm: Record<string, string> = {};
@@ -120,7 +123,10 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setBusy(false);
   }, [orgId, kind, currencies, branchId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadRequestRef.current += 1; };
+  }, [load]);
   useEffect(() => {
     setBranchId((current) => resolveBranchSelection(current, branches));
   }, [branches]);
