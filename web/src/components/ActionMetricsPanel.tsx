@@ -6,7 +6,7 @@ import { formatMinor } from "@/lib/money";
 
 type Currency = { code: string; decimals: number };
 type Period = "today" | "7d" | "30d" | "all";
-type InvRow = { kind: string; status: string; total_minor: string | number; currency: string; issue_date: string };
+type InvRow = { kind: string; status: string; total_minor: string; currency: string; issue_date: string };
 type AuditRow = { id: number; action: string; entity: string; at: string };
 type Props = { orgId: string; currencies: Currency[]; branchesCount: number; accountsCount: number };
 
@@ -54,7 +54,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     setContactsTotal(0); setContactsSettled(0); setAudits([]);
     const t0 = performance.now();
     const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
-      supabase.from("invoices").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).order("issue_date", { ascending: false }).limit(500),
+      supabase.from("v_invoices_safe").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).order("issue_date", { ascending: false }).limit(500),
       supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).order("entry_date", { ascending: false }).limit(500),
       supabase.from("stock_movements").select("created_at").eq("org_id", orgId).order("created_at", { ascending: false }).limit(500),
       supabase.from("products").select("id,track_stock").eq("org_id", orgId),
