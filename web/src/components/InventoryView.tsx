@@ -9,7 +9,7 @@ type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string };
 type Product = {
   id: string; sku: string; name: string; unit: string; currency: string;
-  price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean; is_active?: boolean;
+  price_minor: string; cost_minor: string; tax_bp: number; track_stock: boolean; is_active?: boolean;
 };
 type Props = {
   orgId: string; role: string | null; branches: Branch[]; currencies: Currency[]; defaultCurrency: string;
@@ -61,7 +61,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
     setBusy(true);
-    const pRes = await supabase.from("products").select("*").eq("org_id", orgId).order("name");
+    const pRes = await supabase.from("v_products_safe").select("*").eq("org_id", orgId).order("name");
     if (requestId !== loadRequestRef.current) return;
     if (pRes.error) notifyRef.current("err", `تعذر تحميل المنتجات: ${pRes.error.message}`);
     setProducts((pRes.data as Product[]) ?? []);
