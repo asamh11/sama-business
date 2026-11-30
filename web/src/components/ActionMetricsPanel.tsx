@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, BarChart3, CheckCircle2, Clock, Gauge, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatMinor } from "@/lib/money";
@@ -29,6 +29,7 @@ function cutoffISO(period: Period): string | null {
 }
 
 export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsCount }: Props) {
+  const loadRequestRef = useRef(0);
   const [period, setPeriod] = useState<Period>("30d");
   const [busy, setBusy] = useState(false);
   const [latencyMs, setLatencyMs] = useState<number>(0);
@@ -45,6 +46,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
 
   const loadMetrics = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     const t0 = performance.now();
     const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
@@ -57,6 +59,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("audit_logs").select("id,action,entity,at").eq("org_id", orgId).order("at", { ascending: false }).limit(50),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     setLatencyMs(Math.max(1, Math.round(performance.now() - t0)));
     setInvoices((invR.data as InvRow[]) ?? []);
     setEntriesDates(((jeR.data as Array<{ entry_date: string }>) ?? []).map((x) => x.entry_date));
@@ -75,7 +78,10 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     setBusy(false);
   }, [orgId]);
 
-  useEffect(() => { void loadMetrics(); }, [loadMetrics]);
+  useEffect(() => {
+    void loadMetrics();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadMetrics]);
   const cut = cutoffISO(period);
   const inRange = (iso: string) => !cut || iso.slice(0, 10) >= cut;
 
