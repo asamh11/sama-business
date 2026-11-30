@@ -34,8 +34,8 @@ declare
   item record;
   has_rows boolean;
 begin
-  if to_regclass('auth.users') is null then
-    raise exception 'Restore target must be a pre-initialized Supabase database with auth.users';
+  if to_regclass('auth.users') is null or to_regclass('auth.identities') is null then
+    raise exception 'Restore target must be a pre-initialized Supabase database with auth.users and auth.identities';
   end if;
 
   if to_regclass('public.organizations') is null
@@ -49,6 +49,10 @@ begin
 
   if exists (select 1 from auth.users) then
     raise exception 'Restore target auth.users must be empty';
+  end if;
+
+  if exists (select 1 from auth.identities) then
+    raise exception 'Restore target auth.identities must be empty';
   end if;
 
   for item in
@@ -78,9 +82,16 @@ pg_dump "$SOURCE_DB_URL" --format=custom --data-only --no-owner --no-privileges 
   --table=auth.users \
   --file="$TMP_DIR/auth-users-data.dump"
 
+pg_dump "$SOURCE_DB_URL" --format=custom --data-only --no-owner --no-privileges \
+  --table=auth.identities \
+  --file="$TMP_DIR/auth-identities-data.dump"
+
 printf '4) استعادة المستخدمين أولاً ثم بيانات التطبيق، دون --clean أو حذف جداول...\n'
 pg_restore --dbname="$RESTORE_DB_URL" --single-transaction --exit-on-error \
   --no-owner --no-privileges "$TMP_DIR/auth-users-data.dump"
+
+pg_restore --dbname="$RESTORE_DB_URL" --single-transaction --exit-on-error \
+  --no-owner --no-privileges "$TMP_DIR/auth-identities-data.dump"
 
 pg_restore --dbname="$RESTORE_DB_URL" --single-transaction --exit-on-error \
   --no-owner --no-privileges "$TMP_DIR/public-data.dump"
@@ -93,6 +104,8 @@ hash_expr() {
 CHECK_SQL="select
   (select count(*)::text from auth.users) || '|' ||
   $(hash_expr auth.users) || '|' ||
+  (select count(*)::text from auth.identities) || '|' ||
+  $(hash_expr auth.identities) || '|' ||
   (select count(*)::text from public.organizations) || '|' ||
   $(hash_expr public.organizations) || '|' ||
   (select count(*)::text from public.accounts) || '|' ||
