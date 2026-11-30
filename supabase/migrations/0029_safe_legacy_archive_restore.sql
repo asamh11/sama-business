@@ -180,6 +180,60 @@ begin
 
   if exists (
     select 1
+    from sama_pre_reset_20261128.currencies old_currency
+    left join public.currencies live_currency on live_currency.code = old_currency.code
+    where live_currency.code is null
+       or not live_currency.is_active
+       or live_currency.decimals <> old_currency.decimals
+  ) then
+    raise exception 'A legacy currency is missing, inactive, or has a different minor-unit precision';
+  end if;
+
+  if exists (
+    select 1
+    from sama_pre_reset_20261128.organizations o
+    where (
+      exists (select 1 from sama_pre_reset_20261128.journal_entries e where e.org_id = o.id)
+      or exists (select 1 from sama_pre_reset_20261128.contacts c where c.org_id = o.id)
+    )
+    and not exists (
+      select 1 from sama_pre_reset_20261128.org_settings s where s.org_id = o.id
+    )
+  ) then
+    raise exception 'A populated legacy organization is missing its account-control mapping';
+  end if;
+
+  if exists (
+    select 1 from sama_pre_reset_20261128.branches old_row
+    join public.branches live_row on live_row.id = old_row.id
+  ) or exists (
+    select 1 from sama_pre_reset_20261128.accounts old_row
+    join public.accounts live_row on live_row.id = old_row.id
+  ) or exists (
+    select 1 from sama_pre_reset_20261128.journal_entries old_row
+    join public.journal_entries live_row on live_row.id = old_row.id
+  ) or exists (
+    select 1 from sama_pre_reset_20261128.contacts old_row
+    join public.contacts live_row on live_row.id = old_row.id
+  ) then
+    raise exception 'A legacy row ID already exists in a live destination table; refusing an ambiguous merge';
+  end if;
+
+  if exists (
+    select 1
+    from sama_pre_reset_20261128.activation_codes old_code
+    join public.activation_codes live_code on live_code.code_hash = old_code.code_hash
+    where live_code.plan_code is distinct from old_code.plan_code
+       or live_code.months is distinct from old_code.months
+       or live_code.agent_id is distinct from old_code.agent_id
+       or live_code.redeemed_org is distinct from old_code.redeemed_org
+       or live_code.redeemed_at is distinct from old_code.redeemed_at
+  ) then
+    raise exception 'A legacy activation code hash conflicts with different live activation-code data';
+  end if;
+
+  if exists (
+    select 1
     from sama_pre_reset_20261128.organizations o
     left join sama_pre_reset_20261128.memberships m on m.org_id = o.id
     group by o.id
@@ -734,6 +788,10 @@ begin
     v_difference := v_target_balance - v_ledger_balance;
     v_entry_id := null;
 
+    if abs(v_difference) > 9223372036854775807::numeric then
+      raise exception 'Opening balance reconciliation exceeds BIGINT capacity for organization %, side %, currency %', v_org_id, v_side, v_currency;
+    end if;
+
     if v_difference <> 0 then
       v_entry_id := gen_random_uuid();
       v_hash := extensions.digest(
@@ -921,6 +979,7 @@ end;
 $function$;
 
 revoke all on function private.restore_sama_pre_reset_20261128() from public, anon, authenticated;
-revoke all on all tables in schema private from public, anon, authenticated;
+revoke all on table private.legacy_restore_runs from public, anon, authenticated;
+revoke all on table private.legacy_restore_backup_manifest from public, anon, authenticated;
 
 commit;
