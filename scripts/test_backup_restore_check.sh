@@ -30,7 +30,7 @@ if [[ "$query" == *"current_database"* ]]; then
   else
     printf '127.0.0.1|5432|restore-db\n'
   fi
-elif [[ "$query" == *"do $$"* ]]; then
+elif [[ "$query" == *"to_regclass"* ]]; then
   if [[ "$FAKE_TARGET_NONEMPTY" == "1" ]]; then
     printf 'mock target is not empty\n' >&2
     exit 23
