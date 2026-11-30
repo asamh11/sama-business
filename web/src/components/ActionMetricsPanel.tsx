@@ -54,9 +54,9 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     setContactsTotal(0); setContactsSettled(0); setAudits([]);
     const t0 = performance.now();
     const [invR, jeR, mvR, prR, stR, ctR, debtR, auR] = await Promise.all([
-      supabase.from("invoices").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).limit(500),
-      supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).limit(500),
-      supabase.from("stock_movements").select("created_at").eq("org_id", orgId).limit(500),
+      supabase.from("invoices").select("kind,status,total_minor,currency,issue_date").eq("org_id", orgId).order("issue_date", { ascending: false }).limit(500),
+      supabase.from("journal_entries").select("entry_date").eq("org_id", orgId).order("entry_date", { ascending: false }).limit(500),
+      supabase.from("stock_movements").select("created_at").eq("org_id", orgId).order("created_at", { ascending: false }).limit(500),
       supabase.from("products").select("id,track_stock").eq("org_id", orgId),
       supabase.from("v_stock_on_hand").select("product_id,qty_milli").eq("org_id", orgId),
       supabase.from("contacts").select("id").eq("org_id", orgId),
@@ -117,7 +117,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
   const collectPct = contactsTotal ? Math.round((contactsSettled / contactsTotal) * 100) : null;
 
   const measuredRates = [salesPct, purPct, stockPct, collectPct].filter((value): value is number => value !== null);
-  let score: number | null = loadError ? null : 40;
+  let score: number | null = busy || loadError ? null : 40;
   if (score !== null) {
     if (branchesCount > 0) score += 15;
     if (accountsCount >= 5) score += 15;
@@ -134,8 +134,8 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
     { title: "الأطراف بلا ذمم مفتوحة", count: `${contactsSettled} / ${contactsTotal}`, sub: `نسبة الأطراف ذات الرصيد المفتوح الصفري ${collectPct === null ? "غير متاحة" : `${collectPct}%`}`, pct: collectPct ?? 0, pctLabel: collectPct === null ? "—" : `${collectPct}%` },
     { title: "التدقيق والرقابة", count: `${auditsIn.length} إجراء موثّق`, sub: `زمن قياس الاستجابة: ${latencyMs} ms`, pct: 100, pctLabel: "100%" },
   ];
-  const displayCards = loadError
-    ? cards.map((card) => ({ ...card, count: "غير متاح", sub: "تعذر تحميل البيانات", pct: 0, pctLabel: "—" }))
+  const displayCards = busy || loadError
+    ? cards.map((card) => ({ ...card, count: busy ? "جارٍ القياس" : "غير متاح", sub: busy ? "يتم تحميل البيانات" : "تعذر تحميل البيانات", pct: 0, pctLabel: "—" }))
     : cards;
 
   return (
@@ -144,7 +144,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-base flex items-center gap-2"><BarChart3 className="w-5 h-5" /> مقياس الأداء وجميع الإجراءات</h3>
-            <p className="text-xs text-slate-400">قياس فوري لكل عملية في النظام بالعدد والنسبة وزمن التنفيذ</p>
+            <p className="text-xs text-slate-400">مؤشرات تشغيلية من أحدث 500 فاتورة وقيد وحركة مخزون، وسجل التدقيق الأخير</p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {([["today", "اليوم"], ["7d", "7 أيام"], ["30d", "30 يوماً"], ["all", "الكل"]] as Array<[Period, string]>).map(([k, lbl]) => (
@@ -160,12 +160,12 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-bold"><Gauge className="w-4 h-4" /> مؤشر الكفاءة العام</span>
+            <span className="flex items-center gap-1.5 font-bold"><Gauge className="w-4 h-4" /> مؤشر النشاط التقديري</span>
             <strong className="text-base">{score === null ? "—" : `${score} / 100`}</strong>
           </div>
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold"><Clock className="w-4 h-4" /> سرعة الاستجابة</span>
-            <strong dir="ltr">{loadError ? "—" : `${latencyMs} ms`}</strong>
+            <strong dir="ltr">{busy || loadError ? "—" : `${latencyMs} ms`}</strong>
           </div>
           <div className="p-3 rounded-xl border border-slate-800 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold"><ShieldCheck className="w-4 h-4" /> دقة العمليات</span>
@@ -207,7 +207,7 @@ export function ActionMetricsPanel({ orgId, currencies, branchesCount, accountsC
             ))}
           </tbody>
         </table>
-        {loadError ? <p className="text-xs text-rose-300 py-2">تعذر التحقق من سجل التدقيق بسبب خطأ التحميل.</p> : auditsIn.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد إجراءات مسجلة في هذه الفترة بعد.</p>}
+        {busy ? <p className="text-xs text-slate-400 py-2">جارٍ تحميل سجل التدقيق...</p> : loadError ? <p className="text-xs text-rose-300 py-2">تعذر التحقق من سجل التدقيق بسبب خطأ التحميل.</p> : auditsIn.length === 0 && <p className="text-xs text-slate-400 py-2">لا توجد إجراءات مسجلة في هذه الفترة بعد.</p>}
       </div>
     </div>
   );
