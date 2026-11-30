@@ -13,7 +13,7 @@ type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number };
 type ProductRow = {
   id: string; sku: string; name: string; unit: string; currency: string;
-  price_minor: string | number; cost_minor: string | number; tax_bp: number; track_stock: boolean;
+  price_minor: string; cost_minor: string; tax_bp: number; track_stock: boolean;
 };
 type CartItem = {
   product_id: string; sku: string; name: string; currency: string;
@@ -123,7 +123,7 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   const loadProducts = useCallback(async () => {
     if (!orgId) return;
     const requestId = ++loadRequestRef.current;
-    const pRes = await supabase.from("products")
+    const pRes = await supabase.from("v_products_safe")
       .select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock")
       .eq("org_id", orgId);
     if (requestId !== loadRequestRef.current) return;
