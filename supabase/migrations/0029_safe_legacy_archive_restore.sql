@@ -407,7 +407,7 @@ begin
     where o.id is null or u.id is null
        or l.mode not in ('command','ocr','cfo')
        or l.model is null or length(btrim(l.model)) not between 1 and 160
-       or l.status is null or length(btrim(l.status)) not between 1 and 32
+       or l.status not in ('reserved','ok','failed','denied')
   ) then
     raise exception 'A legacy AI usage row has an invalid organization, user, mode, model, or status';
   end if;
