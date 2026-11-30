@@ -1,12 +1,12 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "Sama Business | سما بزنس",
   "short_name": "Sama Business",
   "description": "منصة الأعمال والمحاسبة وإدارة المؤسسات والفروع والعملات",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
@@ -14,7 +14,7 @@
   "theme_color": "#152743",
   "categories": ["business", "finance"],
   "icons": [
-    {"src": "/icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
-    {"src": "/icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}
+    {"src": "./icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+    {"src": "./icons/sama-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}
   ]
 }

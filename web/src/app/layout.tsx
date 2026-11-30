@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Tajawal } from "next/font/google";
+import { withBasePath } from "@/lib/base-path";
 import "./globals.css";
 import "./sama-visual-refresh.css";
 import "./sama-visual-refresh-v2.css";
@@ -12,11 +13,17 @@ const tajawal = Tajawal({
   display: "swap",
 });
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
 export const metadata: Metadata = {
   title: "Sama Business | سما للأعمال",
   description: "نظام محاسبي سحابي متعدد الشركات والعملات",
-  manifest: "/manifest.webmanifest",
-  icons: { icon: "/icons/sama-icon.svg", shortcut: "/icons/sama-icon.svg", apple: "/icons/sama-icon.svg" },
+  manifest: withBasePath("/manifest.webmanifest", basePath),
+  icons: {
+    icon: withBasePath("/icons/sama-icon.svg", basePath),
+    shortcut: withBasePath("/icons/sama-icon.svg", basePath),
+    apple: withBasePath("/icons/sama-icon.svg", basePath),
+  },
   applicationName: "Sama Business",
   appleWebApp: { capable: true, title: "Sama Business", statusBarStyle: "default" },
 };
