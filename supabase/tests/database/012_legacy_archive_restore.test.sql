@@ -308,22 +308,22 @@ select is((select count(*)::integer from public.contacts where org_id='b1000000-
 select is((select count(*)::integer from public.contact_transactions where org_id='b1000000-0000-0000-0000-000000000001'),4,
   'all nonzero legacy party balances become opening subledger transactions');
 select is((select sum(direction::numeric*amount_minor)::bigint from public.contact_transactions
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='receivable' and currency='SYP'),50000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='receivable' and currency='SYP'),50000::bigint,
   'customer SYP opening balance is preserved');
 select is((select sum(direction::numeric*amount_minor)::bigint from public.contact_transactions
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='payable' and currency='SYP'),80000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='payable' and currency='SYP'),80000::bigint,
   'supplier SYP opening balances are preserved');
 select is((select sum(direction::numeric*amount_minor)::bigint from public.contact_transactions
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='payable' and currency='USD'),10000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_side='payable' and currency='USD'),10000::bigint,
   'supplier USD opening balance is preserved');
 select is((select sum(debit-credit)::bigint from public.journal_lines
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000004' and currency='SYP'),50000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000004' and currency='SYP'),50000::bigint,
   'receivable control account is adjusted to the customer subledger');
 select is((select sum(credit-debit)::bigint from public.journal_lines
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000006' and currency='SYP'),80000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000006' and currency='SYP'),80000::bigint,
   'supplier SYP control account is not double-counted');
 select is((select sum(credit-debit)::bigint from public.journal_lines
-  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000006' and currency='USD'),10000,
+  where org_id='b1000000-0000-0000-0000-000000000001' and account_id='b3000000-0000-0000-0000-000000000006' and currency='USD'),10000::bigint,
   'supplier USD control account receives only the opening difference');
 select is((select count(*)::integer from (
   select entry_id,currency from public.journal_lines
