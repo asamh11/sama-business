@@ -43,6 +43,7 @@ import { CompleteLedgerView } from "@/components/CompleteLedgerView";
 import { ActionMetricsPanel } from "@/components/ActionMetricsPanel";
 import { InvoicesView } from "@/components/InvoicesView";
 import { resolveBranchSelection } from "@/lib/branch-selection";
+import { createAuthSessionGate } from "@/lib/auth-session-gate";
 import { buildCashboxTransfer } from "@/lib/cashbox-transfer";
 
 type Currency = { code: string; decimals: number; display_name?: string; symbol?: string; is_active?: boolean };
@@ -283,14 +284,12 @@ export default function HomePage() {
   }, [currencyCatalog, orgs]);
 
   useEffect(() => {
-    let isMounted = true;
-    let authEventReceived = false;
+    const sessionGate = createAuthSessionGate();
 
     // Subscribe before reading the initial session. If a sign-in/sign-out event
     // wins the race, a late getSession() response must not overwrite that newer state.
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!isMounted) return;
-      authEventReceived = true;
+      if (!sessionGate.registerAuthEvent()) return;
       if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
       if (event === "SIGNED_IN" || event === "SIGNED_OUT") setIsPasswordRecovery(false);
       setUser(session?.user ?? null);
@@ -298,18 +297,18 @@ export default function HomePage() {
     });
 
     void supabase.auth.getSession().then(({ data, error }) => {
-      if (!isMounted || authEventReceived) return;
+      if (!sessionGate.mayApplyInitialSession()) return;
       if (error) notify("err", `تعذر التحقق من جلسة الدخول: ${error.message}`);
       setUser(data.session?.user ?? null);
       setAuthLoading(false);
     }).catch((error: unknown) => {
-      if (!isMounted || authEventReceived) return;
+      if (!sessionGate.mayApplyInitialSession()) return;
       notify("err", error instanceof Error ? error.message : "تعذر الاتصال بخدمة تسجيل الدخول");
       setAuthLoading(false);
     });
 
     return () => {
-      isMounted = false;
+      sessionGate.dispose();
       sub.subscription.unsubscribe();
     };
   }, []);
