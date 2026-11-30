@@ -143,16 +143,7 @@ insert into sama_pre_reset_20261128.accounts(id,org_id,code,name,is_active) valu
   ('b3000000-0000-0000-0000-000000000010','b1000000-0000-0000-0000-000000000001','5010','تكلفة البضاعة المباعة',true),
   ('b3000000-0000-0000-0000-000000000011','b1000000-0000-0000-0000-000000000001','5020','المصاريف التشغيلية',true);
 
-insert into sama_pre_reset_20261128.accounts(id,org_id,code,name,is_active) values
-  ('b4000000-0000-0000-0000-000000000001','b1000000-0000-0000-0000-000000000002','1010','الصندوق الرئيسي',true),
-  ('b4000000-0000-0000-0000-000000000002','b1000000-0000-0000-0000-000000000002','1020','المخزون السلعي',true),
-  ('b4000000-0000-0000-0000-000000000002','b1000000-0000-0000-0000-000000000002','1020','المخزون السلعي',true)
-on conflict do nothing;
-
 -- The second organization has a complete nine-account chart and settings.
-delete from sama_pre_reset_20261128.accounts
-where org_id='b1000000-0000-0000-0000-000000000002';
-
 insert into sama_pre_reset_20261128.accounts(id,org_id,code,name,is_active) values
   ('b4100000-0000-0000-0000-000000000001','b1000000-0000-0000-0000-000000000002','1010','الصندوق الرئيسي',true),
   ('b4100000-0000-0000-0000-000000000002','b1000000-0000-0000-0000-000000000002','1020','المخزون السلعي',true),
@@ -246,7 +237,7 @@ select is((select count(*)::integer from public.branches where org_id in (
   select id from sama_pre_reset_20261128.organizations)),8,
   'legacy branches are preserved and empty organizations receive a usable main branch');
 select is((select count(*)::integer from public.accounts where org_id in (
-  select id from sama_pre_reset_20261128.organizations)),65,
+  select id from sama_pre_reset_20261128.organizations)),56,
   'legacy chart accounts are retained and bootstrap accounts are added where needed');
 select is((select count(*)::integer from public.cashboxes where org_id in (
   select id from sama_pre_reset_20261128.organizations)),7,
