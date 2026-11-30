@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
+import { basePathScope, withBasePath } from "@/lib/base-path";
 
 export function PwaRegister() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     let disposed = false;
-    navigator.serviceWorker.register("/sw.js", { scope: "/" })
+    const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+    const workerUrl = withBasePath("/sw.js", basePath);
+    const scope = basePathScope(basePath);
+
+    navigator.serviceWorker.register(workerUrl, { scope })
       .then(() => {
         if (disposed) return;
       })
