@@ -1,13 +1,15 @@
 # حالة اختبارات قاعدة البيانات — آخر مراجعة 30 نوفمبر 2026
 
-## تشغيل CI الحالي لفرع الاستكمال
+## تشغيل CI لفرع الاستكمال
 
 Pull Request #26: https://github.com/asamh11/sama-business/pull/26  
-CI run #357: https://github.com/asamh11/sama-business/actions/runs/46479906649
+CI run #360: https://github.com/asamh11/sama-business/actions/runs/46480603807  
+الالتزام الذي اختُبر: `2cec40a911f681c470f5c2dbe4d98733ec44adcb`
 
 - Core: **PASS** — فحص سكربت النسخ الاحتياطي، اختبارات النواة، TypeScript واختبارات الويب.
 - Web: **PASS** — `npm ci` و`npm run build` (Next.js production build).
-- Database: **قيد التنفيذ وقت تحديث هذه الوثيقة** — `supabase start` ثم `db reset` وpgTAP. لا تُعد قاعدة البيانات ناجحة حتى يكتمل هذا الـ job بنجاح.
+- Database: **PASS** — `supabase start` و`db reset` وجميع اختبارات pgTAP.
+- النتيجة الإجمالية: **SUCCESS** على الالتزام أعلاه. أي تعديل لاحق يجب أن يحصل على تشغيل CI خاص به قبل الدمج.
 
 ## تحقق سابق على main
 
