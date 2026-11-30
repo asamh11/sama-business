@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownLeft, ArrowUpRight, BarChart3, Eye, EyeOff,
   PackagePlus, RefreshCw, ShieldCheck, ShoppingCart,
@@ -32,6 +32,7 @@ type Props = {
 export function RoyalHomeDashboard({
   orgId, orgName, baseCurrency, currencies, branchesCount, accountsCount, onNavigate,
 }: Props) {
+  const loadRequestRef = useRef(0);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fin, setFin] = useState<StoreFin | null>(null);
@@ -51,6 +52,7 @@ export function RoyalHomeDashboard({
 
   const loadHero = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     setBusy(true);
     setFin(null);
     setHealthScore(null);
@@ -60,6 +62,7 @@ export function RoyalHomeDashboard({
       supabase.rpc("get_executive_dashboard", { p_org: orgId, p_stagnant_days: 30 }),
       supabase.rpc("run_background_system_audit", { p_org: orgId }),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     if (eRes.error) {
       setFin(null);
       setHealthScore(null);
@@ -77,7 +80,10 @@ export function RoyalHomeDashboard({
     setBusy(false);
   }, [orgId, baseCurrency]);
 
-  useEffect(() => { void loadHero(); }, [loadHero]);
+  useEffect(() => {
+    void loadHero();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadHero]);
 
   function togglePrivacy() {
     const next = !hidden;
