@@ -27,7 +27,7 @@ export function InventoryView({ orgId, role, branches, currencies, defaultCurren
   notifyRef.current = notify;
   const loadRequestRef = useRef(0);
   const lastOrgRef = useRef(orgId);
-  const lastBranchRef = useRef(selectedBranchId);
+  const lastBranchRef = useRef("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState("");
