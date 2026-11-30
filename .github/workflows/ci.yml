@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22.18.0
+      - run: bash scripts/test_backup_restore_check.sh
       - run: npm test
       - run: npx -p typescript tsc --noEmit -p .
       - run: node --test web/tests/*.test.ts
