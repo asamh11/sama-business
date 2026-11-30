@@ -348,6 +348,7 @@ export default function HomePage() {
   useEffect(() => {
     baseLoadRequestRef.current += 1;
     orgLoadRequestRef.current += 1;
+    orgDataContextRef.current = "";
     setOrgs([]);
     setActiveOrgId("");
     setBranches([]);
