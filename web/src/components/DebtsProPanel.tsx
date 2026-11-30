@@ -70,7 +70,7 @@ export function DebtsProPanel({ orgId, role, branches, currencies, notify, askCo
     setBusy(true);
     const [reportRes, contactRes, boxRes] = await Promise.all([
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
-      supabase.from("contacts").select("id,name,phone,kind,currency,credit_limit_minor,notes").eq("org_id", orgId).eq("is_active", true).order("name"),
+      supabase.from("v_contacts_safe").select("id,name,phone,kind,currency,credit_limit_minor,notes").eq("org_id", orgId).eq("is_active", true).order("name"),
       supabase.from("cashboxes").select("id,org_id,branch_id,name,currency").eq("org_id", orgId).order("name"),
     ]);
     if (requestId !== loadRequestRef.current) return;
