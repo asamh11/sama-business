@@ -100,12 +100,15 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setBusy(true);
     const [pRes, sRes, iRes, cRes, hRes, ctRes] = await Promise.all([
       supabase.from("v_products_safe").select("id,sku,name,unit,currency,price_minor,cost_minor,tax_bp,track_stock").eq("org_id", orgId).order("name"),
-      supabase.from("v_stock_on_hand_by_branch").select("branch_id,product_id,qty_milli").eq("org_id", orgId).eq("branch_id", branchId),
       supabase.from("v_invoices_safe").select("id,kind,number,party_name,contact_id,branch_id,currency,issue_date,due_date,status,total_minor,paid_minor,verification_code").eq("org_id", orgId).eq("kind", kind).order("created_at", { ascending: false }).limit(50),
       supabase.from("org_settings").select("*").eq("org_id", orgId).maybeSingle(),
       supabase.rpc("get_top_habits", { p_org: orgId, p_limit: 6 }),
       supabase.from("v_contacts_safe").select("id,name,kind,currency,credit_limit_minor").eq("org_id", orgId).order("name"),
     ]);
+    if (requestId !== loadRequestRef.current) return;
+    const sRes = branchId
+      ? await supabase.from("v_stock_on_hand_by_branch").select("branch_id,product_id,qty_milli").eq("org_id", orgId).eq("branch_id", branchId)
+      : { data: [], error: null };
     if (requestId !== loadRequestRef.current) return;
     const failures = [
       { name: "المنتجات", error: pRes.error },
