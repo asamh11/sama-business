@@ -103,8 +103,9 @@ expect_failure() {
 : > "$FAKE_PG_RESTORE_LOG"
 bash "$SCRIPT" >"$TMP_DIR/success.log" 2>&1
 grep -q 'BACKUP_RESTORE_VERIFIED_OK' "$TMP_DIR/success.log" || fail "success marker missing"
-[[ "$(wc -l < "$FAKE_PG_RESTORE_LOG" | tr -d ' ')" == "2" ]] || fail "expected two restore phases"
+[[ "$(wc -l < "$FAKE_PG_RESTORE_LOG" | tr -d ' ')" == "3" ]] || fail "expected three restore phases"
 grep -q 'auth-users-data.dump' "$FAKE_PG_RESTORE_LOG" || fail "auth users restore missing"
+grep -q 'auth-identities-data.dump' "$FAKE_PG_RESTORE_LOG" || fail "auth identities restore missing"
 grep -q 'public-data.dump' "$FAKE_PG_RESTORE_LOG" || fail "public data restore missing"
 if grep -q -- '--clean' "$FAKE_PG_RESTORE_LOG"; then
   fail "restore must never use --clean"
