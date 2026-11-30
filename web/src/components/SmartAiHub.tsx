@@ -26,6 +26,7 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, notify, askConfirm, onReload }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [cmd, setCmd] = useState("");
@@ -46,10 +47,12 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
 
   const loadSmartData = useCallback(async () => {
     if (!orgId) return;
+    const requestId = ++loadRequestRef.current;
     const [dRes, pRes] = await Promise.all([
       supabase.rpc("get_debts_aging_report", { p_org: orgId }),
       supabase.from("products").select("id,name,track_stock").eq("org_id", orgId),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     const debtRows = (dRes.data as { contacts?: ContactRow[] } | null)?.contacts ?? [];
     setContacts(debtRows);
     setProducts((pRes.data as ProductBrief[]) ?? []);
@@ -63,6 +66,7 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
       .select("product_id,qty_milli")
       .eq("org_id", orgId)
       .eq("branch_id", selectedBranchId);
+    if (requestId !== loadRequestRef.current) return;
     if (sRes.error) notifyRef.current("err", `تعذر تحميل مخزون الفرع: ${sRes.error.message}`);
     const sm: Record<string, string> = {};
     for (const r of (sRes.data as Array<{ product_id: string; qty_milli: string }> | null) ?? []) {
@@ -71,7 +75,10 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
     setStock(sm);
   }, [orgId, selectedBranchId]);
 
-  useEffect(() => { void loadSmartData(); }, [loadSmartData]);
+  useEffect(() => {
+    void loadSmartData();
+    return () => { loadRequestRef.current += 1; };
+  }, [loadSmartData]);
   useEffect(() => {
     setSelectedBranchId((current) => resolveBranchSelection(current, branches));
   }, [branches]);
