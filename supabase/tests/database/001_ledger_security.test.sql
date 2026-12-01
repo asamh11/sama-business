@@ -168,7 +168,11 @@ select is((select reverses_entry_id from journal_entries where idempotency_key =
 -- cashboxes -----------------------------------------------------------------------------------
 select throws_ok($$$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Bad', 'USD', 'd0000000-0000-0000-0000-000000000002')$$,
   '22023', null, 'cashbox on a non-asset account rejected');
-select lives_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$$,
+select lives_ok(
+ $insert into cashboxes(org_id, name, currency, account_id)
+   values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$,
+ 'cashbox on an asset account accepted'
+);
 insert into public.branches(id,org_id,name) values
  ('e0000000-0000-0000-0000-000000000002',
   'a0000000-0000-0000-0000-000000000001','Second Branch');
@@ -177,16 +181,15 @@ insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
   'e0000000-0000-0000-0000-000000000001',
   'Branch Main USD','USD','d0000000-0000-0000-0000-000000000004');
 select throws_ok(
- $$select public.post_journal_entry(
+ $select public.post_journal_entry(
    'a0000000-0000-0000-0000-000000000001',
    'e0000000-0000-0000-0000-000000000002',
    current_date,'Wrong cashbox branch','cashbox-wrong-branch-1',
    public.test_lines('100','d0000000-0000-0000-0000-000000000004','d0000000-0000-0000-0000-000000000002')
- )$$,
+ )$,
  '22023',null,
  'journal entry cannot post to a cashbox assigned to another branch'
 );
-  'cashbox on an asset account accepted');
 select throws_ok(
   $$update public.cashboxes set currency='EUR' where name='Main USD'$$,
   '55000',null,
