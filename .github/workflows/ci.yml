@@ -24,6 +24,7 @@ jobs:
       - run: npm test
       - run: npx -p typescript tsc --noEmit -p .
       - run: node --test web/tests/*.test.ts
+      - run: node scripts/check_rpc_contract.mjs
 
   web:
     runs-on: ubuntu-latest
