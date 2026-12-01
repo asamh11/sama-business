@@ -88,7 +88,7 @@ select lives_ok(
   'smart debt collection uses the existing contact payment ledger'
 );
 select lives_ok(
-  $$select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
+  $$query$select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
   'barcode stock-in posts inventory and its matching payable entry'
 );
 select is(
@@ -97,7 +97,7 @@ select is(
   'barcode retry with the same idempotency key does not duplicate stock'
 );
 select throws_ok(
-  $query$select public.barcode_stock_in(
+  $query$query$select public.barcode_stock_in(
     current_setting('test.org_id')::uuid,
     current_setting('test.branch_id')::uuid,
     'BC-TEST-1','Barcode Test Product','USD','2000','100','3000',
@@ -221,17 +221,17 @@ select is(
 -- Fractional moving-average adjustment: 3 units @ 101 + 2 units @ 102,
 -- then write off 2.5 units. Exact carrying value is 254 minor units, not 253.
 select lives_ok(
- $select public.barcode_stock_in(
+ $query$select public.barcode_stock_in(
    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
    'BC-AVG-1','Weighted Average Test','USD','2000','101','3000',true,'ops-barcode-avg-1'
- )$,
+ )$query$,
  'first weighted-average layer is received'
 );
 select lives_ok(
- $select public.barcode_stock_in(
+ $query$select public.barcode_stock_in(
    current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
    'BC-AVG-1','Weighted Average Test','USD','2000','102','2000',true,'ops-barcode-avg-2'
- )$,
+ )$query$,
  'second weighted-average layer is received'
 );
 select set_config('test.rounding_product_id',(
