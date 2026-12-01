@@ -356,5 +356,96 @@ select is(
  'purchase stock cost layers preserve the exact received quantity'
 );
 
+
+-- Exact moving-average COGS must not round the unit average before extension.
+insert into public.products(
+ id,org_id,sku,name,currency,price_minor,cost_minor,track_stock
+) values (
+ 'f2000000-0000-0000-0000-000000000002',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'SKU-WAVG-1','Weighted Average Test','USD',1000,101,true
+);
+
+insert into public.stock_movements(
+ org_id,product_id,branch_id,qty_milli,unit_cost_minor,created_by
+) values
+ ('a2000000-0000-0000-0000-000000000001','f2000000-0000-0000-0000-000000000002',
+  'e2000000-0000-0000-0000-000000000001',3000,101,'c2000000-0000-0000-0000-000000000001'),
+ ('a2000000-0000-0000-0000-000000000001','f2000000-0000-0000-0000-000000000002',
+  'e2000000-0000-0000-0000-000000000001',2000,102,'c2000000-0000-0000-0000-000000000001');
+
+select public.post_journal_entry(
+ 'a2000000-0000-0000-0000-000000000001',
+ 'e2000000-0000-0000-0000-000000000001',
+ current_date,'Opening weighted-average inventory','opening-wavg-stock-1',
+ jsonb_build_array(
+  jsonb_build_object('account_id','d2000000-0000-0000-0000-000000000004','currency','USD','debit','507','credit','0'),
+  jsonb_build_object('account_id','d2000000-0000-0000-0000-000000000006','currency','USD','debit','0','credit','507')
+ )
+);
+
+insert into public.invoices(
+ id,org_id,branch_id,kind,number,party_name,currency,issue_date,due_date,
+ status,total_minor,paid_minor,created_by
+) values (
+ '12000000-0000-0000-0000-000000000008',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'e2000000-0000-0000-0000-000000000001',
+ 'sales','SALE-WAVG','Walk-in weighted average','USD',
+ current_date,null,'draft',2500,2500,
+ 'c2000000-0000-0000-0000-000000000001'
+);
+
+insert into public.invoice_lines(
+ invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
+) values (
+ '12000000-0000-0000-0000-000000000008',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'f2000000-0000-0000-0000-000000000002',
+ 2500,1000,0,0
+);
+
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000008','2500',null,null,'sale-wavg-1',
+ (select id from public.cashboxes where name='Main USD')
+),null,'fractional weighted-average sale posts');
+
+select is(
+ (select sum(jl.debit-jl.credit)::text
+  from public.journal_lines jl
+  where jl.entry_id=(select journal_entry_id from public.invoices where number='SALE-WAVG')
+    and jl.account_id='d2000000-0000-0000-0000-000000000005'),
+ '254',
+ 'COGS is rounded from the exact weighted carrying value rather than a rounded unit average'
+);
+
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.invoice_id='12000000-0000-0000-0000-000000000008'),
+ '-254000',
+ 'fractional sale stock issue value exactly equals posted COGS'
+);
+
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.org_id='a2000000-0000-0000-0000-000000000001'
+    and sm.product_id='f2000000-0000-0000-0000-000000000002'
+    and sm.branch_id='e2000000-0000-0000-0000-000000000001'),
+ '253000',
+ 'remaining stock carrying value equals opening inventory less exact COGS'
+);
+
+select is(
+ (select sum(jl.debit-jl.credit)::text
+  from public.journal_lines jl
+  where jl.org_id='a2000000-0000-0000-0000-000000000001'
+    and jl.account_id='d2000000-0000-0000-0000-000000000004'
+    and jl.currency='USD'),
+ '253',
+ 'inventory general-ledger balance equals the remaining stock carrying value'
+);
+
 select * from finish();
 rollback;
