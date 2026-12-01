@@ -14,7 +14,7 @@ create or replace function public.post_contact_payment(
   p_key text
 ) returns uuid
 language plpgsql security definer
-set search_path = pg_catalog, public, extensions, auth, pg_temp as $
+set search_path = pg_catalog, public, extensions, auth, pg_temp as $function$
 declare
   v_contact public.contacts%rowtype;
   v_cashbox public.cashboxes%rowtype;
@@ -148,7 +148,7 @@ begin
     jsonb_build_object('side',p_side,'amount_minor',v_amount,'currency',p_currency,'journal_entry_id',v_entry));
   return v_payment;
 end;
-$$;
+$function$;
 
 revoke all on function public.post_contact_payment(uuid,text,uuid,uuid,text,text,date,text) from public, anon;
 grant execute on function public.post_contact_payment(uuid,text,uuid,uuid,text,text,date,text) to authenticated;
@@ -156,7 +156,7 @@ grant execute on function public.post_contact_payment(uuid,text,uuid,uuid,text,t
 create or replace function public.get_debts_aging_report(p_org uuid)
 returns jsonb
 language plpgsql stable security definer
-set search_path = pg_catalog, public, extensions, auth, pg_temp as $
+set search_path = pg_catalog, public, extensions, auth, pg_temp as $function$
 declare v_contacts jsonb; v_summary jsonb;
 begin
   if not public.has_role(p_org, array['owner','admin','accountant','cashier','viewer']::public.member_role[]) then
@@ -215,7 +215,7 @@ begin
 
   return jsonb_build_object('summary',v_summary,'contacts',v_contacts);
 end;
-$$;
+$function$;
 
 revoke all on function public.get_debts_aging_report(uuid) from public, anon;
 grant execute on function public.get_debts_aging_report(uuid) to authenticated;
