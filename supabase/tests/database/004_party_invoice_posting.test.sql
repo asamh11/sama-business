@@ -482,5 +482,151 @@ select is(
  'inventory general-ledger balance for the test item equals the remaining stock carrying value'
 );
 
+
+-- Credit limits are enforced at the server posting boundary, not only displayed in UI.
+select isnt(public.create_contact(
+ 'a2000000-0000-0000-0000-000000000001','Limited Customer','customer','USD',
+ null,null,'500',null,'0',null,null,'e2000000-0000-0000-0000-000000000001','credit-limit-customer-1'
+),null,'create customer with a configured positive credit limit');
+
+select is((select credit_limit_minor::text from public.contacts
+ where creation_key='credit-limit-customer-1'),'500',
+ 'configured credit limit is persisted on the customer record');
+
+select is(
+ position('v_credit_limit' in pg_get_functiondef('public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid)'::regprocedure)) > 0,
+ true,
+ 'the active sales posting RPC contains the credit limit read'
+);
+select is(
+ position('customer credit limit exceeded' in pg_get_functiondef('public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid)'::regprocedure)) > 0,
+ true,
+ 'the active sales posting RPC contains the credit limit rejection'
+);
+
+insert into public.products(
+ id,org_id,sku,name,currency,price_minor,cost_minor,track_stock,tax_bp
+) values (
+ 'f2000000-0000-0000-0000-000000000003',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'CREDIT-SERVICE-1','Credit limit service','USD',1000,0,false,0
+);
+
+insert into public.invoices(
+ id,org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
+ status,total_minor,paid_minor,created_by
+) values
+ ('12000000-0000-0000-0000-000000000009',
+  'a2000000-0000-0000-0000-000000000001','e2000000-0000-0000-0000-000000000001',
+  'sales','SALE-LIMIT-REJECT','Limited Customer',
+  (select id from public.contacts where creation_key='credit-limit-customer-1'),
+  'USD',current_date,current_date+30,'draft',1000,0,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000010',
+  'a2000000-0000-0000-0000-000000000001','e2000000-0000-0000-0000-000000000001',
+  'sales','SALE-LIMIT-PARTIAL','Limited Customer',
+  (select id from public.contacts where creation_key='credit-limit-customer-1'),
+  'USD',current_date,current_date+30,'draft',1000,600,
+  'c2000000-0000-0000-0000-000000000001'),
+ ('12000000-0000-0000-0000-000000000011',
+  'a2000000-0000-0000-0000-000000000001','e2000000-0000-0000-0000-000000000001',
+  'sales','SALE-LIMIT-OVER','Limited Customer',
+  (select id from public.contacts where creation_key='credit-limit-customer-1'),
+  'USD',current_date,current_date+30,'draft',1000,500,
+  'c2000000-0000-0000-0000-000000000001');
+
+select is(
+ (select contact_id from public.invoices where number='SALE-LIMIT-REJECT'),
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ 'over-limit test invoice is linked to the configured customer'
+);
+
+insert into public.invoice_lines(
+ invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
+) values
+ ('12000000-0000-0000-0000-000000000009','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000003',1000,1000,0,0),
+ ('12000000-0000-0000-0000-000000000010','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000003',1000,1000,0,0),
+ ('12000000-0000-0000-0000-000000000011','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000003',1000,1000,0,0);
+
+select throws_ok($limit$select public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000009','0',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ current_date+30,'sale-limit-reject',null
+)$limit$,'22023',null,'fully unpaid sale above the customer credit limit is rejected');
+
+select is((select status from public.invoices where number='SALE-LIMIT-REJECT'),
+ 'draft','rejected over-limit invoice remains a draft');
+select is((select count(*)::int from public.contact_transactions
+ where idempotency_key='sale-limit-reject:sales-ar'),
+ 0,'rejected over-limit sale creates no receivable movement');
+
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000010','600',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ current_date+30,'sale-limit-partial',
+ (select id from public.cashboxes where name='Main USD')
+),null,'partial payment is allowed when the remaining exposure is within the credit limit');
+
+select is((select sum(direction::numeric*amount_minor::numeric)::text
+ from public.contact_transactions
+ where contact_id=(select id from public.contacts where creation_key='credit-limit-customer-1')
+   and account_side='receivable' and currency='USD'),
+ '400','credit exposure after the partial sale equals the unpaid balance');
+
+update public.contacts
+set credit_limit_minor=300
+where creation_key='credit-limit-customer-1';
+
+insert into public.invoices(
+ id,org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
+ status,total_minor,paid_minor,created_by
+) values (
+ '12000000-0000-0000-0000-000000000012',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'e2000000-0000-0000-0000-000000000001',
+ 'sales','SALE-LIMIT-CASH','Limited Customer',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ 'USD',current_date,null,'draft',1000,1000,
+ 'c2000000-0000-0000-0000-000000000001'
+);
+
+insert into public.invoice_lines(
+ invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
+) values (
+ '12000000-0000-0000-0000-000000000012',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'f2000000-0000-0000-0000-000000000003',1000,1000,0,0
+);
+
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000012','1000',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ null,'sale-limit-cash',(select id from public.cashboxes where name='Main USD')
+),null,'fully paid cash sale remains allowed when prior exposure is already over limit');
+
+select is((select sum(direction::numeric*amount_minor::numeric)::text
+ from public.contact_transactions
+ where contact_id=(select id from public.contacts where creation_key='credit-limit-customer-1')
+   and account_side='receivable' and currency='USD'),
+ '400','fully paid sale does not increase existing receivable exposure');
+
+select throws_ok($limit$select public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000011','500',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ current_date+30,'sale-limit-over',
+ (select id from public.cashboxes where name='Main USD')
+)$limit$,'22023',null,'next invoice is rejected when it would push combined exposure above the limit');
+
+select is((select status from public.invoices where number='SALE-LIMIT-OVER'),
+ 'draft','second over-limit invoice remains a draft');
+select is((select sum(direction::numeric*amount_minor::numeric)::text
+ from public.contact_transactions
+ where contact_id=(select id from public.contacts where creation_key='credit-limit-customer-1')
+   and account_side='receivable' and currency='USD'),
+ '400','rejected invoice leaves prior customer exposure unchanged');
+
 select * from finish();
 rollback;
