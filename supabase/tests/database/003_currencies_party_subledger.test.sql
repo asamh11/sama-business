@@ -117,6 +117,48 @@ select is((select sum(direction::bigint*amount_minor)::text from contact_transac
 select ok((public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'contacts')::text like '%Customer Alpha%','aging report includes customer');
 select ok((public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'summary')::text like '%receivable%','aging summary identifies subledger side');
 
+-- Party balances can exceed bigint in aggregate even though every immutable
+-- transaction is individually stored as bigint minor units.
+insert into public.contact_transactions(
+ org_id,contact_id,account_side,kind,currency,amount_minor,direction,
+ source_type,source_id,idempotency_key,request_hash,created_by
+) values
+ ('a1000000-0000-0000-0000-000000000001',
+  (select id from contacts where creation_key='contact-open-001'),
+  'receivable','adjustment','USD',5000000000000000000,1,
+  'adjustment',null,'large-party-adjustment-1',
+  extensions.digest(convert_to('large-party-adjustment-1','UTF8'),'sha256'),auth.uid()),
+ ('a1000000-0000-0000-0000-000000000001',
+  (select id from contacts where creation_key='contact-open-001'),
+  'receivable','adjustment','USD',5000000000000000000,1,
+  'adjustment',null,'large-party-adjustment-2',
+  extensions.digest(convert_to('large-party-adjustment-2','UTF8'),'sha256'),auth.uid());
+
+select is(
+ (select jsonb_typeof(item->'total_minor')
+  from jsonb_array_elements(public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'summary') item
+  where item->>'account_side'='receivable' and item->>'currency'='USD'),
+ 'string',
+ 'aging summary serializes money as strings, not unsafe JSON numbers'
+);
+select is(
+ (select (item->>'total_minor')
+  from jsonb_array_elements(public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'summary') item
+  where item->>'account_side'='receivable' and item->>'currency'='USD'),
+ '10000000000000017000',
+ 'aging summary preserves party balances larger than bigint aggregate range'
+);
+select isnt(
+ public.post_contact_payment(
+  (select id from contacts where creation_key='contact-open-001'),'receivable',
+  'e1000000-0000-0000-0000-000000000001',
+  (select id from cashboxes where name='Main USD'),'USD','100',current_date,'large-balance-payment-1'
+ ),
+ null,
+ 'small collection remains possible when aggregate receivable exceeds bigint range'
+);
+
+
 select public.test_as('c1000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from contacts),'2','viewer can read contacts in own organization');
 select throws_ok($$select public.create_contact(
