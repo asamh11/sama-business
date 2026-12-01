@@ -164,8 +164,7 @@ begin
   return v_entry;
 end $$;
 
-revoke all on function public.post_sales_invoice(uuid,text) from public, anon;
-grant execute on function public.post_sales_invoice(uuid,text) to authenticated;
+revoke all on function public.post_sales_invoice(uuid,text) from public, anon, authenticated;
 
 comment on function public.post_sales_invoice(uuid,text) is
   'Posts sales using exact branch-aware moving weighted-average carrying value; fractional issues use at most two cost layers to keep GL and stock value equal.';
