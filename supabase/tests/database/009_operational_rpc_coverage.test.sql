@@ -47,7 +47,7 @@ select public.post_journal_entry(
   )
 );
 select lives_ok(
-  $select public.post_smart_expense(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,'USD','250','Test operating expense','ops-expense-1')$,
+  $$select public.post_smart_expense(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,'USD','250','Test operating expense','ops-expense-1')$$,
   'smart expense posts a balanced ledger entry'
 );
 select set_config('test.contact_id',
