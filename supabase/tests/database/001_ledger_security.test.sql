@@ -186,7 +186,7 @@ select throws_ok(
    'e0000000-0000-0000-0000-000000000002',
    current_date,'Wrong cashbox branch','cashbox-wrong-branch-1',
    public.test_lines('100','d0000000-0000-0000-0000-000000000004','d0000000-0000-0000-0000-000000000002')
- )$,
+ )$query$,
  '22023',null,
  'journal entry cannot post to a cashbox assigned to another branch'
 );
