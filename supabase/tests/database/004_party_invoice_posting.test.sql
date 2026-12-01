@@ -530,11 +530,11 @@ insert into public.invoice_lines(
  ('12000000-0000-0000-0000-000000000011','a2000000-0000-0000-0000-000000000001',
   'f2000000-0000-0000-0000-000000000003',1000,1000,0,0);
 
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($limit$select public.post_sales_invoice_pro(
  '12000000-0000-0000-0000-000000000009','0',
  (select id from public.contacts where creation_key='credit-limit-customer-1'),
  current_date+30,'sale-limit-reject',null
-)$,'22023',null,'fully unpaid sale above the customer credit limit is rejected');
+)$limit$,'22023',null,'fully unpaid sale above the customer credit limit is rejected');
 
 select is((select status from public.invoices where number='SALE-LIMIT-REJECT'),
  'draft','rejected over-limit invoice remains a draft');
@@ -555,12 +555,12 @@ select is((select sum(direction::numeric*amount_minor::numeric)::text
    and account_side='receivable' and currency='USD'),
  '400','credit exposure after the partial sale equals the unpaid balance');
 
-select throws_ok($select public.post_sales_invoice_pro(
+select throws_ok($limit$select public.post_sales_invoice_pro(
  '12000000-0000-0000-0000-000000000011','500',
  (select id from public.contacts where creation_key='credit-limit-customer-1'),
  current_date+30,'sale-limit-over',
  (select id from public.cashboxes where name='Main USD')
-)$,'22023',null,'next invoice is rejected when it would push combined exposure above the limit');
+)$limit$,'22023',null,'next invoice is rejected when it would push combined exposure above the limit');
 
 select is((select status from public.invoices where number='SALE-LIMIT-OVER'),
  'draft','second over-limit invoice remains a draft');
