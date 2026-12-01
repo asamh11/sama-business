@@ -32,7 +32,18 @@ select lives_ok(
   'smart expense posts a balanced ledger entry'
 );
 select set_config('test.contact_id',
-  public.post_smart_debt_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,'USD','1000','Test Customer','Opening debt','ops-debt-1')::text,true);
+  public.post_smart_debt_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date - 3,'USD','1000','Test Customer','Opening debt','ops-debt-1')::text,true);
+select is(
+  (select je.entry_date::text
+   from public.contact_transactions ct
+   join public.journal_entries je on je.id=ct.journal_entry_id and je.org_id=ct.org_id
+   where ct.org_id=current_setting('test.org_id')::uuid
+     and ct.contact_id=current_setting('test.contact_id')::uuid
+     and ct.kind='opening_balance'
+   limit 1),
+  (current_date - 3)::text,
+  'smart opening debt journal uses the caller-supplied posting date'
+);
 select lives_ok(
   $$select public.post_debt_collection(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_setting('test.contact_id')::uuid,current_date,'250','ops-collection-1')$$,
   'smart debt collection uses the existing contact payment ledger'
