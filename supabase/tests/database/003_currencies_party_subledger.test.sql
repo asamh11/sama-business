@@ -86,6 +86,14 @@ select is((select sum(amount_minor)::text from contact_allocations
  where payment_transaction_id=(select id from contact_transactions where idempotency_key='receipt-001')),'4000','receipt is allocated against its open item');
 select is((select sum(debit)::text from journal_lines where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='receipt-001')),'4000','customer receipt debits cash');
 select is((select sum(credit)::text from journal_lines where entry_id=(select journal_entry_id from contact_transactions where idempotency_key='receipt-001')),'4000','customer receipt credits receivables');
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   (select journal_entry_id from contact_transactions where idempotency_key='receipt-001'),
+   'reverse-contact-receipt-001'
+ )$query$,
+ '55000',null,
+ 'party payment cannot be reversed through the general ledger alone'
+);
 
 select is(public.post_contact_payment(
  (select id from contacts where creation_key='contact-open-001'),'receivable',
