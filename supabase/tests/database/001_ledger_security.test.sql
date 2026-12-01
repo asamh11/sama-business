@@ -73,42 +73,42 @@ select isnt(public.post_journal_entry('a0000000-0000-0000-0000-000000000001', nu
   null, 'owner posts a balanced entry');
 select is(public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'sale', 'k1', public.test_lines()),
   (select id from journal_entries where idempotency_key = 'k1'), 'same key + same request returns the original entry');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'sale', 'k1', public.test_lines('999'))$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'sale', 'k1', public.test_lines('999'))$$,
   '23505', null, 'same key with a different request is rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e1', '[]'::jsonb)$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e1', '[]'::jsonb)$$,
   '22023', null, 'empty lines rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e2', null)$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e2', null)$$,
   '22023', null, 'null lines rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e3', jsonb_build_array(public.test_lines()->0))$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e3', jsonb_build_array(public.test_lines()->0))$$,
   '22023', null, 'single line rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e4',
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e4',
   jsonb_build_array(public.test_lines('100')->0, (public.test_lines('90')->1)))$$,
   '22023', null, 'unbalanced entry rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e5',
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e5',
   jsonb_build_array(jsonb_build_object('account_id','d0000000-0000-0000-0000-000000000001','currency','USD','debit','100','credit','100'),
                     jsonb_build_object('account_id','d0000000-0000-0000-0000-000000000002','currency','USD','debit','0','credit','0')))$$,
   '22023', null, 'line with both sides or neither side rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e6', public.test_lines('100', 'd0000000-0000-0000-0000-000000000003'))$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e6', public.test_lines('100', 'd0000000-0000-0000-0000-000000000003'))$$,
   '23503', null, 'account of another organization rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e7', public.test_lines(p_amount => '100', p_cur => 'ZZZ'))$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'e7', public.test_lines(p_amount => '100', p_cur => 'ZZZ'))$$,
   '23503', null, 'unknown currency rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', null, public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', null, public.test_lines())$$,
   '22023', null, 'missing idempotency key rejected');
 update public.accounts set is_active=false
 where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $select public.post_journal_entry(
+  $$select public.post_journal_entry(
     'a0000000-0000-0000-0000-000000000001',null,current_date,
     'Inactive account test','inactive-account-posting-1',
-    public.test_lines('100','d0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000005')
-  )$,
+    public.test_lines('100','d0000000-0000-0000-0000-000000000005')
+  )$$,
   '55000',null,
   'new journal postings cannot use an inactive account'
 );
 update public.accounts set is_active=true
 where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $$update public.accounts set is_active=false where id='d0000000-0000-0000-0000-000000000001'$,
+  $$update public.accounts set is_active=false where id='d0000000-0000-0000-0000-000000000001'$$,
   '55000',null,
   'an account with a nonzero ledger balance cannot be deactivated'
 );
@@ -120,15 +120,15 @@ select isnt(public.post_journal_entry('a0000000-0000-0000-0000-000000000001', nu
 select throws_ok($$select public.reverse_journal_entry((select id from journal_entries where idempotency_key = 'k2'), 'rx')$$,
   '42501', null, 'cashier cannot reverse');
 select public.test_as('c0000000-0000-0000-0000-000000000003');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'v1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'v1', public.test_lines())$$,
   '42501', null, 'viewer cannot post');
 select throws_ok($$insert into accounts(org_id, code, name, type) values ('a0000000-0000-0000-0000-000000000001', '9', 'x', 'asset')$$,
   '42501', null, 'viewer cannot create accounts');
 select public.test_as('c0000000-0000-0000-0000-000000000005');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'o1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'o1', public.test_lines())$$,
   '42501', null, 'non-member cannot post');
 select public.test_as_anon();
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'n1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'n1', public.test_lines())$$,
   '42501', null, 'anonymous cannot post');
 
 -- direct writes are closed ------------------------------------------------------------
@@ -146,7 +146,7 @@ select is((select count(*) from journal_entries)::int, 0, 'org B sees none of or
 select is((select count(*) from accounts where org_id = 'a0000000-0000-0000-0000-000000000001')::int, 0, 'org B sees none of org A accounts');
 select is((select count(*) from organizations)::int, 1, 'org B sees only its own organization');
 select is((select count(*) from memberships where org_id = 'a0000000-0000-0000-0000-000000000001')::int, 0, 'org B cannot read org A memberships');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'b1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'b1', public.test_lines())$$,
   '42501', null, 'org B cannot post into org A');
 select throws_ok($$insert into accounts(org_id, code, name, type) values ('a0000000-0000-0000-0000-000000000001', '9', 'x', 'asset')$$,
   '42501', null, 'org B cannot create accounts in org A');
@@ -166,30 +166,47 @@ select is((select reverses_entry_id from journal_entries where idempotency_key =
   (select id from journal_entries where idempotency_key = 'k1'), 'reversal links to the original');
 
 -- cashboxes -----------------------------------------------------------------------------------
-select throws_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Bad', 'USD', 'd0000000-0000-0000-0000-000000000002')$$,
+select throws_ok($$$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Bad', 'USD', 'd0000000-0000-0000-0000-000000000002')$$,
   '22023', null, 'cashbox on a non-asset account rejected');
-select lives_ok($insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$,
+select lives_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$$,
+insert into public.branches(id,org_id,name) values
+ ('e0000000-0000-0000-0000-000000000002',
+  'a0000000-0000-0000-0000-000000000001','Second Branch');
+insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
+ ('a0000000-0000-0000-0000-000000000001',
+  'e0000000-0000-0000-0000-000000000001',
+  'Branch Main USD','USD','d0000000-0000-0000-0000-000000000004');
+select throws_ok(
+ $$select public.post_journal_entry(
+   'a0000000-0000-0000-0000-000000000001',
+   'e0000000-0000-0000-0000-000000000002',
+   current_date,'Wrong cashbox branch','cashbox-wrong-branch-1',
+   public.test_lines('100','d0000000-0000-0000-0000-000000000004','d0000000-0000-0000-0000-000000000002')
+ )$$,
+ '22023',null,
+ 'journal entry cannot post to a cashbox assigned to another branch'
+);
   'cashbox on an asset account accepted');
 select throws_ok(
-  $$update public.cashboxes set currency='EUR' where name='Main USD'$,
+  $$update public.cashboxes set currency='EUR' where name='Main USD'$$,
   '55000',null,
   'cashbox currency cannot change when historical ledger lines use USD'
 );
 select throws_ok(
-  $$update public.cashboxes set account_id='d0000000-0000-0000-0000-000000000004' where name='Main USD'$,
+  $$update public.cashboxes set account_id='d0000000-0000-0000-0000-000000000004' where name='Main USD'$$,
   '55000',null,
   'cashbox account cannot be reassigned after ledger activity'
 );
 select throws_ok(
-  $$update public.cashboxes set branch_id='e0000000-0000-0000-0000-000000000001' where name='Main USD'$,
+  $$update public.cashboxes set branch_id='e0000000-0000-0000-0000-000000000001' where name='Main USD'$$,
   '55000',null,
   'cashbox branch cannot be reassigned after ledger activity'
 );
 select lives_ok(
-  $$update public.cashboxes set name='Main USD Renamed' where name='Main USD'$,
+  $$update public.cashboxes set name='Main USD Renamed' where name='Main USD'$$,
   'cashbox name remains editable without changing historical identity'
 );
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'c1', public.test_lines(p_amount => '100', p_cur => 'SYP'))$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'c1', public.test_lines(p_amount => '100', p_cur => 'SYP'))$$,
   '22023', null, 'a line in another currency on a cashbox account is rejected');
 select throws_ok($$update accounts set type = 'expense' where id = 'd0000000-0000-0000-0000-000000000001'$$,
   '22023', null, 'account type is locked once it has ledger lines');
@@ -221,7 +238,7 @@ select ok((select count(*) from audit_logs) > 0, 'admin can read the audit log')
 select isnt(public.redeem_activation_code('a0000000-0000-0000-0000-000000000001', 'TEST-CODE-0002'), null, 'admin can redeem a code');
 select throws_ok($$update branches set org_id = 'b0000000-0000-0000-0000-000000000001' where id = 'e0000000-0000-0000-0000-000000000001'$$,
   '22023', null, 'a branch cannot be moved to another organization');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000099', current_date, 'x', 'br1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000099', current_date, 'x', 'br1', public.test_lines())$$,
   '23503', null, 'unknown branch rejected');
 
 -- 0003: audit, closed books, member management, throttling ----------------------------------
@@ -231,9 +248,9 @@ select ok(exists (select 1 from audit_logs where entity = 'accounts' and action 
 
 select public.test_as('c0000000-0000-0000-0000-000000000001');
 select is(public.close_books('a0000000-0000-0000-0000-000000000001', current_date - 10), current_date - 10, 'owner closes the books');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date - 20, 'x', 'cb0', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date - 20, 'x', 'cb0', public.test_lines())$$,
   '55000', null, 'posting into a closed period is rejected');
-select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date - 10, 'x', 'cb1', public.test_lines())$$,
+select throws_ok($$$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date - 10, 'x', 'cb1', public.test_lines())$$,
   '55000', null, 'the closing date itself is closed');
 select isnt(public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date - 9, 'x', 'cb2', public.test_lines('50')), null,
   'posting after the closing date still works');
