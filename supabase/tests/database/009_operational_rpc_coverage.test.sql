@@ -531,7 +531,7 @@ select is(
   'retrying an identical cashbox transfer returns the original journal entry'
 );
 select throws_ok(
-  $$select public.transfer_cashbox_balance(
+  $$$select public.transfer_cashbox_balance(
     current_setting('test.org_id')::uuid,
     current_setting('test.cash_source_box')::uuid,
     current_setting('test.cash_destination_box')::uuid,
