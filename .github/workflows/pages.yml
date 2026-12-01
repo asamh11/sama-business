@@ -11,6 +11,11 @@ on:
     paths:
       - "web/src/app/layout.tsx"
       - "web/src/app/sama-simple-experience.css"
+      # Reviewed frontend-only posting safety fixes; no SQL migrations are included.
+      - "web/src/app/page.tsx"
+      - "web/src/components/SmartAiHub.tsx"
+      - "web/src/components/VoiceAndThermalSuite.tsx"
+      - "web/src/lib/cashbox-selection.ts"
 
 permissions:
   contents: read
