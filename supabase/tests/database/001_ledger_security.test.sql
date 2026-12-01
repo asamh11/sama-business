@@ -170,7 +170,7 @@ select throws_ok($test$insert into cashboxes(org_id, name, currency, account_id)
   '22023', null, 'cashbox on a non-asset account rejected');
 select lives_ok(
  $insert into cashboxes(org_id, name, currency, account_id)
-   values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$test$,
+   values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$query$,
  'cashbox on an asset account accepted'
 );
 insert into public.branches(id,org_id,name) values
