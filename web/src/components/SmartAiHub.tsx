@@ -4,17 +4,23 @@ import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldCheck, Sparkles, Tren
 import { supabase } from "@/lib/supabase";
 import { invokeAiCfo, invokeAiCommand, type AiCommandResult, type AiQuota } from "@/lib/aiBrain";
 import { formatMinor, parseMinor } from "@/lib/money";
+import { roundDiv } from "@/lib/invoice";
 import { resolveBranchSelection } from "@/lib/branch-selection";
+import {
+  cashboxesForBranch,
+  resolveCashboxSelection,
+} from "@/lib/cashbox-selection";
 
 type Branch = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
 type Currency = { code: string; decimals: number };
+type Cashbox = { id: string; org_id: string; branch_id: string | null; name: string; currency: string; account_id: string };
 type ContactRow = { id: string; name: string; phone: string | null; balance_minor: string | number; currency: string };
 type ProductBrief = { id: string; name: string; track_stock: boolean };
 type Props = {
   mode: "home" | "contacts" | "ai";
   orgId: string; role: string | null;
-  branches: Branch[]; accounts: Account[]; currencies: Currency[];
+  branches: Branch[]; accounts: Account[]; currencies: Currency[]; cashboxes: Cashbox[];
   notify: (type: "ok" | "err", text: string) => void;
   askConfirm: (title: string, msg: string, run: () => void) => void;
   onReload: () => void;
@@ -23,12 +29,13 @@ type Props = {
 const ZERO = BigInt(0);
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, notify, askConfirm, onReload }: Props) {
+export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, cashboxes, notify, askConfirm, onReload }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const loadRequestRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [selectedCashboxId, setSelectedCashboxId] = useState("");
   const [cmd, setCmd] = useState("");
   const [quota, setQuota] = useState<AiQuota | null>(null);
   const [modelName, setModelName] = useState<string>("");
@@ -44,6 +51,10 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
   const pickCurr = (c?: string) => (c && currencies.some((x) => x.code === c.toUpperCase()) ? c.toUpperCase() : (currencies[0]?.code ?? "USD"));
   const canAdmin = role ? ["owner", "admin"].includes(role) : false;
   const canOperate = role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false;
+  const branchCashboxOptions = cashboxesForBranch(cashboxes, selectedBranchId);
+  const selectedBranchCashboxId = branchCashboxOptions.some((cashbox) => cashbox.id === selectedCashboxId)
+    ? selectedCashboxId
+    : "";
 
   const loadSmartData = useCallback(async () => {
     if (!orgId) return;
@@ -147,32 +158,52 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
             let pid = parsed.product_id || "";
             const qtyMilli = parseMinor(parsed.qty || "1", 3);
             const totalMinor = parseMinor(parsed.amount || "0", d);
-            const unitMinor = qtyMilli > ZERO ? (totalMinor * BigInt(1000)) / qtyMilli : totalMinor;
+            if (qtyMilli <= ZERO || totalMinor <= ZERO) throw new Error("كمية البيع والإجمالي يجب أن يكونا أكبر من صفر");
+            const unitMinor = roundDiv(totalMinor * 1000n, qtyMilli);
+            if (roundDiv(qtyMilli * unitMinor, 1000n) !== totalMinor) {
+              throw new Error("الكمية والإجمالي لا ينتجان سعراً دقيقاً بوحدات العملة الصغرى؛ صحح تفاصيل البيع قبل الترحيل");
+            }
+            const paidMinor = parsed.payment_mode === "credit"
+              ? ZERO
+              : parsed.payment_mode === "partial"
+                ? parseMinor(parsed.paid_amount || "0", d)
+                : totalMinor;
+            if (paidMinor < ZERO || paidMinor > totalMinor) throw new Error("المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة");
+            if (paidMinor < totalMinor && !parsed.contact_id) {
+              throw new Error("البيع الآجل أو الجزئي يحتاج عميلاً مسجلاً حتى تُثبت الذمة بشكل صحيح");
+            }
+            const cashboxId = paidMinor > ZERO
+              ? resolveCashboxSelection(cashboxes, br, curr, selectedCashboxId)
+              : "";
+            if (paidMinor > ZERO && !cashboxId) {
+              throw new Error("اختر صندوقاً مطابقاً لفرع البيع وعملته؛ لا يمكن ترحيل قبض دون تحديد الصندوق");
+            }
             if (!pid) {
               const { data: qp, error: qe } = await supabase.rpc("upsert_quick_product", {
                 p_org: orgId, p_name: parsed.product_name || "مبيعات سريعة",
                 p_currency: curr, p_price_minor: unitMinor.toString(), p_cost_minor: "0", p_track_stock: false,
               });
-              if (qe || !qp) throw new Error(qe?.message ?? "تعذر إنشاء الصنف");
+              if (qe || !(qp as { id?: string } | null)?.id) throw new Error(qe?.message ?? "تعذر إنشاء الصنف");
               pid = (qp as { id: string }).id;
             }
             const { data: inv, error: e1 } = await supabase.from("invoices").insert({
               org_id: orgId, branch_id: br, kind: "sales", number: `AI-${Date.now().toString().slice(-6)}`,
-              party_name: parsed.party_name || null, currency: curr, issue_date: todayISO(),
-              status: "draft", total_minor: totalMinor.toString(), created_by: uid,
+              party_name: parsed.party_name || null, contact_id: parsed.contact_id || null, currency: curr,
+              issue_date: todayISO(), status: "draft", total_minor: totalMinor.toString(),
+              paid_minor: paidMinor.toString(), created_by: uid,
             }).select("id").single();
             if (e1 || !inv) throw new Error(e1?.message ?? "تعذر إنشاء الفاتورة");
             const { error: e2 } = await supabase.from("invoice_lines").insert({
               invoice_id: inv.id, org_id: orgId, product_id: pid,
               qty_milli: qtyMilli.toString(), unit_minor: unitMinor.toString(), discount_bp: 0, tax_bp: 0,
             });
-            if (e2) throw new Error(e2.message);
-            const paidMinor = parsed.payment_mode === "credit" ? ZERO : (parsed.payment_mode === "partial" ? parseMinor(parsed.paid_amount || "0", d) : totalMinor);
+            if (e2) throw new Error(`حُفظت المسودة لكن تعذر حفظ سطرها: ${e2.message}`);
             const { error: e3 } = await supabase.rpc("post_sales_invoice_pro", {
               p_invoice: inv.id, p_paid_minor: paidMinor.toString(),
               p_contact_id: parsed.contact_id || null, p_due_date: null, p_key: `cmd-sale-${inv.id}`,
+              p_cashbox_id: cashboxId || null,
             });
-            if (e3) throw new Error(e3.message);
+            if (e3) throw new Error(`حُفظت المسودة لكن تعذر الترحيل: ${e3.message}`);
           }
           setBusy(false);
           setCmd("");
@@ -245,6 +276,11 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
             <option value="">{branches.length > 1 ? "اختر الفرع" : "لا يوجد فرع"}</option>
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
+          <label htmlFor="smart-operation-cashbox-home" className="text-xs font-semibold text-[#68778D]">صندوق البيع النقدي</label>
+          <select id="smart-operation-cashbox-home" value={selectedBranchCashboxId} onChange={(e) => setSelectedCashboxId(e.target.value)} className="min-w-44 rounded-lg border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2 text-xs text-[#152743]">
+            <option value="">اختيار تلقائي فقط عند وجود صندوق واحد مطابق</option>
+            {branchCashboxOptions.map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name} — {cashbox.currency}</option>)}
+          </select>
         </div>
         {needsSetup && canAdmin && (
           <div className="bg-white border border-[#E4EAF2] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
@@ -307,6 +343,11 @@ export function SmartAiHub({ mode, orgId, role, branches, accounts, currencies, 
         <select id="smart-operation-branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={branches.length === 0} className="min-w-40 rounded-lg border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2 text-xs text-[#152743]">
           <option value="">{branches.length > 1 ? "اختر الفرع" : "لا يوجد فرع"}</option>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </select>
+        <label htmlFor="smart-operation-cashbox" className="text-xs font-semibold text-[#68778D]">صندوق البيع النقدي</label>
+        <select id="smart-operation-cashbox" value={selectedBranchCashboxId} onChange={(e) => setSelectedCashboxId(e.target.value)} className="min-w-44 rounded-lg border border-[#E4EAF2] bg-[#F7F9FC] px-3 py-2 text-xs text-[#152743]">
+          <option value="">اختيار تلقائي فقط عند وجود صندوق واحد مطابق</option>
+          {branchCashboxOptions.map((cashbox) => <option key={cashbox.id} value={cashbox.id}>{cashbox.name} — {cashbox.currency}</option>)}
         </select>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4EAF2] pb-3">
