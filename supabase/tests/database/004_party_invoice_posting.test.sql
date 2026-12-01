@@ -302,5 +302,59 @@ select is((select sum(debit)::text from journal_lines where entry_id=(select jou
  (select sum(credit)::text from journal_lines where entry_id=(select journal_entry_id from invoices where number='PUR-1')),
  'purchase journal entry is balanced');
 
+
+-- Fractional duplicate purchase lines must retain the exact GL inventory value.
+insert into public.invoices(
+ org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
+ status,total_minor,paid_minor,created_by
+) values (
+ 'a2000000-0000-0000-0000-000000000001',
+ 'e2000000-0000-0000-0000-000000000001',
+ 'purchase','PUR-ROUNDING-1','Supplier One',
+ (select id from public.contacts where creation_key='purchase-supplier-1'),
+ 'USD',current_date,current_date+30,'draft',0,0,
+ 'c2000000-0000-0000-0000-000000000001'
+);
+
+insert into public.invoice_lines(
+ invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
+) values
+ ('12000000-0000-0000-0000-000000000007','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',5005,100,0,0),
+ ('12000000-0000-0000-0000-000000000007','a2000000-0000-0000-0000-000000000001',
+  'f2000000-0000-0000-0000-000000000001',5005,100,0,0);
+
+select isnt(public.post_purchase_invoice(
+ '12000000-0000-0000-0000-000000000007','purchase-rounding-1','0',
+ (select id from public.contacts where creation_key='purchase-supplier-1'),
+ current_date+30,null
+),null,'purchase invoice with fractional duplicate lines posts');
+
+select is(
+ (select sum(jl.debit::numeric-jl.credit::numeric)::text
+  from public.journal_lines jl
+  join public.accounts a on a.id=jl.account_id and a.org_id=jl.org_id
+  where jl.entry_id=(select journal_entry_id from public.invoices where number='PUR-ROUNDING-1')
+    and a.code='1300'),
+ '1002',
+ 'purchase journal debits the exact rounded inventory line value'
+);
+
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.invoice_id='12000000-0000-0000-0000-000000000007'),
+ '1002000',
+ 'purchase stock cost layers preserve exact GL inventory value at milli precision'
+);
+
+select is(
+ (select sum(sm.qty_milli)::text
+  from public.stock_movements sm
+  where sm.invoice_id='12000000-0000-0000-0000-000000000007'),
+ '10010',
+ 'purchase stock cost layers preserve the exact received quantity'
+);
+
 select * from finish();
 rollback;
