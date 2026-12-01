@@ -26,6 +26,7 @@ declare
   v_balance_tx uuid;
   v_payment_tx uuid;
   v_open_balance numeric;
+  v_credit_limit bigint;
 begin
   select * into v_inv from public.invoices where id=p_invoice for update;
   if not found or not public.has_role(v_inv.org_id,array['owner','admin','accountant','cashier']::public.member_role[]) then
@@ -94,21 +95,35 @@ begin
     raise exception 'a customer record is required for an unpaid invoice balance' using errcode='22023';
   end if;
 
-  -- A zero limit remains unlimited for legacy contacts; positive limits cap
-  -- the complete open receivable plus the unpaid portion of this invoice.
-  -- The customer row is already locked, serializing concurrent invoice posts.
-  if v_contact_id is not null and v_contact.credit_limit_minor > 0 and v_total > v_paid then
+  -- Re-read the locked contact row after the base invoice posting and use
+  -- an explicit scalar limit value at the enforcement boundary.
+  if v_contact_id is not null then
+    select c.credit_limit_minor
+      into v_credit_limit
+    from public.contacts c
+    where c.id = v_contact_id
+      and c.org_id = v_inv.org_id
+    for update;
+
+    if not found then
+      raise exception 'customer not found for credit validation' using errcode = '22023';
+    end if;
+  end if;
+
+  -- A zero limit remains unlimited for legacy contacts; a fully paid invoice
+  -- does not increase receivable exposure and remains allowed.
+  if v_contact_id is not null and coalesce(v_credit_limit, 0) > 0 and v_total > v_paid then
     select coalesce(sum(t.direction::numeric * t.amount_minor::numeric), 0)
-    into v_open_balance
+      into v_open_balance
     from public.contact_transactions t
     where t.org_id = v_inv.org_id
       and t.contact_id = v_contact_id
       and t.account_side = 'receivable'
       and t.currency = v_inv.currency;
 
-    if v_open_balance + (v_total - v_paid)::numeric > v_contact.credit_limit_minor::numeric then
+    if v_open_balance + (v_total - v_paid)::numeric > v_credit_limit::numeric then
       raise exception 'customer credit limit exceeded: current %, additional %, limit %',
-        v_open_balance, (v_total - v_paid), v_contact.credit_limit_minor
+        v_open_balance, (v_total - v_paid), v_credit_limit
         using errcode = '22023';
     end if;
   end if;
