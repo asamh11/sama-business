@@ -88,7 +88,7 @@ select lives_ok(
   'smart debt collection uses the existing contact payment ledger'
 );
 select lives_ok(
-  $select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
+  $$select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
   'barcode stock-in posts inventory and its matching payable entry'
 );
 select is(
@@ -277,19 +277,19 @@ select is(
  'remaining stock carries exactly the GL inventory balance after write-off'
 );
 select throws_ok(
- $update public.products set currency='EUR'
+ $$update public.products set currency='EUR'
    where id=current_setting('test.rounding_product_id')::uuid$,
  '55000',null,
  'product currency cannot change after stock or invoice history exists'
 );
 select throws_ok(
- $update public.products set track_stock=false
+ $$update public.products set track_stock=false
    where id=current_setting('test.rounding_product_id')::uuid$,
  '55000',null,
  'stock tracking cannot be disabled after stock history exists'
 );
 select lives_ok(
- $update public.products set cost_minor=777, name='Weighted Average Test Renamed'
+ $$update public.products set cost_minor=777, name='Weighted Average Test Renamed'
    where id=current_setting('test.rounding_product_id')::uuid$,
  'product master cost and name remain editable without rewriting historical movement costs'
 );
