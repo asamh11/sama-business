@@ -493,6 +493,17 @@ select is((select credit_limit_minor::text from public.contacts
  where creation_key='credit-limit-customer-1'),'500',
  'configured credit limit is persisted on the customer record');
 
+select like(
+ pg_get_functiondef('public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid)'::regprocedure),
+ '%v_credit_limit%',
+ 'the active sales posting RPC contains the credit limit read'
+);
+select like(
+ pg_get_functiondef('public.post_sales_invoice_pro(uuid,text,uuid,date,text,uuid)'::regprocedure),
+ '%customer credit limit exceeded%',
+ 'the active sales posting RPC contains the credit limit rejection'
+);
+
 insert into public.products(
  id,org_id,sku,name,currency,price_minor,cost_minor,track_stock,tax_bp
 ) values (
