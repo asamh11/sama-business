@@ -91,6 +91,27 @@ begin
     if v_contact.request_hash is distinct from v_request_hash then
       raise exception 'idempotency key reused with different contact data' using errcode = '23505';
     end if;
+
+    -- The legacy contact fingerprint intentionally excludes posting date.
+    -- Bind retries to the original opening journal date separately, preserving
+    -- compatibility with contacts created by the previous wrapper.
+    if not exists (
+      select 1
+      from public.contact_transactions ct
+      join public.journal_entries je
+        on je.id = ct.journal_entry_id and je.org_id = ct.org_id
+      where ct.org_id = p_org
+        and ct.contact_id = v_contact.id
+        and ct.kind = 'opening_balance'
+        and ct.idempotency_key = p_key || ':opening'
+        and ct.amount_minor = v_amount
+        and ct.currency = v_currency
+        and ct.branch_id is not distinct from p_branch
+        and je.entry_date = p_date
+    ) then
+      raise exception 'idempotency key reused with a different opening debt date or amount' using errcode = '23505';
+    end if;
+
     return v_contact.id;
   end if;
 
