@@ -276,6 +276,32 @@ select is(
  '253000',
  'remaining stock carries exactly the GL inventory balance after write-off'
 );
+select throws_ok(
+ $update public.products set currency='EUR'
+   where id=current_setting('test.rounding_product_id')::uuid$,
+ '55000',null,
+ 'product currency cannot change after stock or invoice history exists'
+);
+select throws_ok(
+ $update public.products set track_stock=false
+   where id=current_setting('test.rounding_product_id')::uuid$,
+ '55000',null,
+ 'stock tracking cannot be disabled after stock history exists'
+);
+select lives_ok(
+ $update public.products set cost_minor=777, name='Weighted Average Test Renamed'
+   where id=current_setting('test.rounding_product_id')::uuid$,
+ 'product master cost and name remain editable without rewriting historical movement costs'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.org_id=current_setting('test.org_id')::uuid
+    and sm.product_id=current_setting('test.rounding_product_id')::uuid
+    and sm.branch_id=current_setting('test.branch_id')::uuid),
+ '253000',
+ 'changing the product master cost does not alter historical inventory carrying value'
+);
 
 
 select lives_ok(
