@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="2"
+        android:gravity="bottom"
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp">
+
+        <TextView
+            android:id="@+id/expression"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textAlignment="viewEnd"
+            android:textDirection="rtl"
+            android:textSize="22sp" />
+
+        <TextView
+            android:id="@+id/display"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:autoSizeMaxTextSize="56sp"
+            android:autoSizeMinTextSize="24sp"
+            android:autoSizeTextType="uniform"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="@string/digit_0"
+            android:textAlignment="viewEnd"
+            android:textDirection="rtl"
+            android:textSize="56sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/keypad"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="5"
+        android:orientation="vertical">
+
+        <LinearLayout style="@style/Calc.Row">
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:layout_weight="2"
+                android:contentDescription="@string/cd_clear"
+                android:tag="C"
+                android:text="@string/clear" />
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:contentDescription="@string/cd_divide"
+                android:tag="/"
+                android:text="@string/op_divide" />
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:contentDescription="@string/cd_multiply"
+                android:tag="*"
+                android:text="@string/op_multiply" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Calc.Row">
+            <Button style="@style/Calc.Button" android:tag="7" android:text="@string/digit_7" />
+            <Button style="@style/Calc.Button" android:tag="8" android:text="@string/digit_8" />
+            <Button style="@style/Calc.Button" android:tag="9" android:text="@string/digit_9" />
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:contentDescription="@string/cd_subtract"
+                android:tag="-"
+                android:text="@string/op_subtract" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Calc.Row">
+            <Button style="@style/Calc.Button" android:tag="4" android:text="@string/digit_4" />
+            <Button style="@style/Calc.Button" android:tag="5" android:text="@string/digit_5" />
+            <Button style="@style/Calc.Button" android:tag="6" android:text="@string/digit_6" />
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:contentDescription="@string/cd_add"
+                android:tag="+"
+                android:text="@string/op_add" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Calc.Row">
+            <Button style="@style/Calc.Button" android:tag="1" android:text="@string/digit_1" />
+            <Button style="@style/Calc.Button" android:tag="2" android:text="@string/digit_2" />
+            <Button style="@style/Calc.Button" android:tag="3" android:text="@string/digit_3" />
+            <Button
+                style="@style/Calc.Button"
+                android:contentDescription="@string/cd_decimal"
+                android:tag="."
+                android:text="@string/decimal_point" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Calc.Row">
+            <Button
+                style="@style/Calc.Button"
+                android:layout_weight="2"
+                android:tag="0"
+                android:text="@string/digit_0" />
+            <Button
+                style="@style/Calc.Button.Operator"
+                android:layout_weight="2"
+                android:contentDescription="@string/cd_equals"
+                android:tag="="
+                android:text="@string/equals" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>
