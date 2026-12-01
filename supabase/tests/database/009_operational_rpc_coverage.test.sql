@@ -88,7 +88,7 @@ select lives_ok(
   'smart debt collection uses the existing contact payment ledger'
 );
 select lives_ok(
-  $$query$select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
+  $select public.barcode_stock_in(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,'BC-TEST-1','Barcode Test Product','USD','2000','100','2000',true,'ops-barcode-1')$$,
   'barcode stock-in posts inventory and its matching payable entry'
 );
 select is(
@@ -97,7 +97,7 @@ select is(
   'barcode retry with the same idempotency key does not duplicate stock'
 );
 select throws_ok(
-  $query$query$select public.barcode_stock_in(
+  $query$select public.barcode_stock_in(
     current_setting('test.org_id')::uuid,
     current_setting('test.branch_id')::uuid,
     'BC-TEST-1','Barcode Test Product','USD','2000','100','3000',
