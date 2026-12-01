@@ -27,8 +27,27 @@ select lives_ok(
   $$select public.upsert_quick_product(current_setting('test.org_id')::uuid,'Quick Test Product','USD','1250','500',true)$$,
   'quick product RPC creates or updates an organization-scoped product'
 );
+select public.post_journal_entry(
+  current_setting('test.org_id')::uuid,
+  current_setting('test.branch_id')::uuid,
+  current_date,
+  'Opening cash test balance',
+  'ops-cash-opening-1',
+  jsonb_build_array(
+    jsonb_build_object(
+      'account_id',(select account_id from public.cashboxes
+        where org_id=current_setting('test.org_id')::uuid and currency='USD' limit 1),
+      'currency','USD','debit','5000','credit','0'
+    ),
+    jsonb_build_object(
+      'account_id',(select opening_balance_account_id from public.org_settings
+        where org_id=current_setting('test.org_id')::uuid),
+      'currency','USD','debit','0','credit','5000'
+    )
+  )
+);
 select lives_ok(
-  $$select public.post_smart_expense(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,'USD','250','Test operating expense','ops-expense-1')$$,
+  $select public.post_smart_expense(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_date,'USD','250','Test operating expense','ops-expense-1')$,
   'smart expense posts a balanced ledger entry'
 );
 select set_config('test.contact_id',
@@ -420,7 +439,7 @@ select is(
   'cashbox transfer is recorded once in the audit log'
 );
 select throws_ok(
-  $select public.post_journal_entry(
+  $query$select public.post_journal_entry(
     current_setting('test.org_id')::uuid,
     current_setting('test.branch_id')::uuid,
     current_date,
@@ -438,7 +457,7 @@ select throws_ok(
         'currency','USD','debit','2600','credit','0'
       )
     )
-  )$,
+  )$query$,
   '23514',null,
   'general journal posting cannot make a cashbox balance negative'
 );
