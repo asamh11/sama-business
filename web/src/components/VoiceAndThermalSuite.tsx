@@ -8,9 +8,17 @@ import { supabase } from "@/lib/supabase";
 import { invokeAiCommand, invokeAiOcr, type AiCommandResult, type AiOcrResult } from "@/lib/aiBrain";
 import { formatMinor, parseMinor } from "@/lib/money";
 import { resolveBranchSelection } from "@/lib/branch-selection";
+import { computeInvoice } from "@/lib/invoice";
+import {
+  cashboxesForBranch,
+  cashboxesForBranchCurrency,
+  resolveCashboxSelection,
+} from "@/lib/cashbox-selection";
 
 type Branch = { id: string; name: string };
 type Currency = { code: string; decimals: number };
+type Cashbox = { id: string; branch_id: string | null; name: string; currency: string; account_id: string };
+type SaleContact = { id: string; name: string; kind: string; currency: string };
 type ProductRow = {
   id: string; sku: string; name: string; unit: string; currency: string;
   price_minor: string; cost_minor: string; tax_bp: number; track_stock: boolean;
@@ -21,7 +29,7 @@ type CartItem = {
 };
 type PanelMode = "none" | "invoice_ocr" | "barcode_in" | "barcode_sale";
 type Props = {
-  orgId: string; role: string | null; branches: Branch[]; currencies: Currency[];
+  orgId: string; role: string | null; branches: Branch[]; currencies: Currency[]; cashboxes: Cashbox[];
   notify: (type: "ok" | "err", text: string) => void;
   onReload: () => void;
 };
@@ -58,7 +66,7 @@ function playBeep() {
   } catch {}
 }
 
-export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify, onReload }: Props) {
+export function VoiceAndThermalSuite({ orgId, role, branches, currencies, cashboxes, notify, onReload }: Props) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [voiceMode, setVoiceMode] = useState(false);
@@ -89,7 +97,9 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   // حالة البيع السريع بالباركود
   const [saleCode, setSaleCode] = useState("");
   const [saleCart, setSaleCart] = useState<CartItem[]>([]);
-  const [saleParty, setSaleParty] = useState("");
+  const [saleContactId, setSaleContactId] = useState("");
+  const [saleContacts, setSaleContacts] = useState<SaleContact[]>([]);
+  const [saleCashboxId, setSaleCashboxId] = useState("");
   const [salePayMode, setSalePayMode] = useState<"cash" | "credit">("cash");
 
   const recRef = useRef<SpeechRecLike | null>(null);
@@ -107,6 +117,28 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
   const canOperate = role ? ["owner", "admin", "accountant", "cashier"].includes(role) : false;
   const decOf = useCallback((c: string) => currencies.find((x) => x.code === c)?.decimals ?? 2, [currencies]);
   const pickCurr = useCallback((c?: string) => (c && currencies.some((x) => x.code === c.toUpperCase()) ? c.toUpperCase() : (currencies[0]?.code ?? "USD")), [currencies]);
+  const cartCurr = saleCart[0]?.currency ?? (currencies[0]?.code ?? "USD");
+  const saleCashboxOptions = cashboxesForBranchCurrency(cashboxes, selectedBranchId, cartCurr);
+  const saleCashboxOptionsForBranch = cashboxesForBranch(cashboxes, selectedBranchId);
+  const resolvedSaleCashboxId = resolveCashboxSelection(cashboxes, selectedBranchId, cartCurr, saleCashboxId);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { data, error } = await supabase.from("v_contacts_safe")
+        .select("id,name,kind,currency")
+        .eq("org_id", orgId)
+        .eq("is_active", true);
+      if (!active) return;
+      if (error) {
+        notifyRef.current("err", `تعذر تحميل العملاء للبيع السريع: ${error.message}`);
+        setSaleContacts([]);
+        return;
+      }
+      setSaleContacts((data as SaleContact[]) ?? []);
+    })();
+    return () => { active = false; };
+  }, [orgId]);
 
   useEffect(() => {
     try { setVoiceMode(window.localStorage.getItem("sama_voice_mode") === "1"); } catch {}
@@ -339,88 +371,93 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
     if (b64) void analyzeBase64Receipt(b64, "image/jpeg");
   }
 
-  async function saveOcrInvoice(kind: "sales" | "purchase", autoPost: boolean) {
+  async function saveOcrInvoice(kind: "sales" | "purchase") {
     if (!pendingOcr) return;
     const br = selectedBranchId;
     const { data: uData } = await supabase.auth.getUser();
     const uid = uData.user?.id;
     if (!br || !uid) return notify("err", "اختر فرعاً صالحاً وتأكد من تسجيل الدخول قبل حفظ الفاتورة.");
+
     try {
       const curr = pickCurr(pendingOcr.currency);
       const d = decOf(curr);
-      const tot = parseMinor(pendingOcr.total_amount || "0", d);
+      const ocrTotal = parseMinor(pendingOcr.total_amount || "0", d);
+      if (ocrTotal <= ZERO) throw new Error("إجمالي الفاتورة المقروءة يجب أن يكون أكبر من صفر");
+      const items = pendingOcr.items?.length
+        ? pendingOcr.items
+        : [{ name: pendingOcr.summary_ar || (kind === "sales" ? "مبيعات OCR للمراجعة" : "مشتريات OCR للمراجعة"), qty: "1", unit_price: pendingOcr.total_amount }];
+
       setAiBusy(true);
-      const { data: inv, error: e1 } = await supabase.from("invoices").insert({
+      const resolvedLines: Array<{ product_id: string; qty_milli: bigint; unit_minor: bigint; discount_bp: number; tax_bp: number }> = [];
+      for (const item of items) {
+        const name = item.name.trim();
+        if (!name) throw new Error("يوجد صنف بلا اسم في قراءة OCR؛ صحح القراءة قبل الحفظ");
+        const qtyMilli = parseMinor(item.qty || "1", 3);
+        const unitMinor = parseMinor(item.unit_price || "0", d);
+        if (qtyMilli <= ZERO) throw new Error(`كمية الصنف «${name}» يجب أن تكون أكبر من صفر`);
+
+        const existing = productsRef.current.find((product) =>
+          product.currency === curr && product.name.trim().toLowerCase() === name.toLowerCase()
+        );
+        let productId = existing?.id ?? "";
+        if (!productId) {
+          const { data: product, error: productError } = await supabase.rpc("upsert_quick_product", {
+            p_org: orgId, p_name: name, p_currency: curr,
+            p_price_minor: unitMinor.toString(), p_cost_minor: kind === "purchase" ? unitMinor.toString() : "0",
+            p_track_stock: kind === "purchase",
+          });
+          if (productError || !(product as { id?: string } | null)?.id) {
+            throw new Error(`تعذر تجهيز الصنف «${name}»: ${productError?.message ?? "لم يُرجع النظام معرف الصنف"}`);
+          }
+          productId = (product as { id: string }).id;
+        }
+        resolvedLines.push({
+          product_id: productId, qty_milli: qtyMilli, unit_minor: unitMinor, discount_bp: 0, tax_bp: 0,
+        });
+      }
+
+      const totals = computeInvoice(resolvedLines.map((line) => ({
+        qtyMilli: line.qty_milli,
+        unitMinor: line.unit_minor,
+        discountBp: line.discount_bp,
+        taxBp: line.tax_bp,
+      })));
+      if (totals.total <= ZERO) throw new Error("مجموع سطور OCR يجب أن يكون أكبر من صفر");
+      const issueDate = /^\d{4}-\d{2}-\d{2}$/.test(pendingOcr.issue_date ?? "") ? pendingOcr.issue_date! : todayISO();
+
+      const { data: inv, error: invoiceError } = await supabase.from("invoices").insert({
         org_id: orgId, branch_id: br, kind,
         number: `${kind === "sales" ? "INV-OCR" : "PUR-OCR"}-${Date.now().toString().slice(-5)}`,
-        party_name: pendingOcr.party_name || (kind === "sales" ? "زبون (مسح فاتورة)" : "مورد (مسح فاتورة)"),
-        currency: curr, issue_date: pendingOcr.issue_date || todayISO(),
-        status: "draft", total_minor: tot.toString(), created_by: uid,
+        party_name: pendingOcr.party_name || (kind === "sales" ? "عميل — مراجعة OCR" : "مورد — مراجعة OCR"),
+        currency: curr, issue_date: issueDate,
+        status: "draft", total_minor: totals.total.toString(), created_by: uid,
       }).select("id").single();
-      if (e1 || !inv) { setAiBusy(false); return notify("err", e1?.message ?? "تعذر إنشاء الفاتورة"); }
+      if (invoiceError || !inv) throw new Error(invoiceError?.message ?? "تعذر إنشاء مسودة الفاتورة");
 
-      const items = pendingOcr.items && pendingOcr.items.length > 0
-        ? pendingOcr.items
-        : [{ name: pendingOcr.summary_ar || (kind === "sales" ? "مبيعات فاتورة" : "مشتريات فاتورة"), qty: "1", unit_price: pendingOcr.total_amount }];
-
-      for (const it of items) {
-        const up = parseMinor(it.unit_price || "0", d);
-        const qm = parseMinor(it.qty || "1", 3);
-        const { data: qp } = await supabase.rpc("upsert_quick_product", {
-          p_org: orgId, p_name: it.name, p_currency: curr,
-          p_price_minor: up.toString(), p_cost_minor: kind === "purchase" ? up.toString() : "0",
-          p_track_stock: kind === "purchase",
-        });
-        if (qp && (qp as { id?: string }).id) {
-          await supabase.from("invoice_lines").insert({
-            invoice_id: inv.id, org_id: orgId, product_id: (qp as { id: string }).id,
-            qty_milli: qm.toString(), unit_minor: up.toString(), discount_bp: 0, tax_bp: 0,
-          });
-        }
+      const { error: linesError } = await supabase.from("invoice_lines").insert(resolvedLines.map((line) => ({
+        invoice_id: inv.id, org_id: orgId, product_id: line.product_id,
+        qty_milli: line.qty_milli.toString(), unit_minor: line.unit_minor.toString(),
+        discount_bp: line.discount_bp, tax_bp: line.tax_bp,
+      })));
+      if (linesError) {
+        notify("err", `أُنشئت المسودة ${inv.id} لكن تعذر حفظ سطورها؛ لم يتم ترحيل أي قيد: ${linesError.message}`);
+        onReload();
+        return;
       }
 
-      if (autoPost && kind === "sales") {
-        const { error: pe } = await supabase.rpc("post_sales_invoice_pro", {
-          p_invoice: inv.id, p_paid_minor: tot.toString(), p_contact_id: null, p_due_date: null, p_key: `ocr-sale-${inv.id}`,
-        });
-        setAiBusy(false);
-        if (pe) {
-          notify("err", `حُفظت كمسودة بيع لكن تعذر الترحيل الفوري: ${pe.message}`);
-        } else {
-          notify("ok", "تمت إضافة وترحيل الفاتورة كفاتورة بيع بنجاح بدقة BigInt 100% ✓");
-        }
-      } else {
-        setAiBusy(false);
-        notify("ok", kind === "sales" ? "تم حفظ الفاتورة كمسودة بيع بأصنافها — راجعها في تبويب «المبيعات» ✓" : "تم حفظ الفاتورة كمسودة شراء بأصنافها — راجعها في تبويب «المشتريات» ✓");
-      }
+      const mismatch = ocrTotal !== totals.total;
+      const mismatchText = mismatch
+        ? ` — تنبيه: إجمالي السطور ${formatMinor(totals.total, d)} ${curr} يختلف عن الإجمالي المقروء ${formatMinor(ocrTotal, d)} ${curr}؛ راجع المسودة قبل الترحيل`
+        : " — راجع بياناتها قبل الترحيل";
+      notify("ok", `حُفظت مسودة ${kind === "sales" ? "بيع" : "شراء"} من OCR بإجمالي السطور الدقيق ${formatMinor(totals.total, d)} ${curr}${mismatchText}`);
       setPendingOcr(null);
+      void loadProducts();
       onReload();
     } catch (ex) {
+      notify("err", ex instanceof Error ? ex.message : "خطأ أثناء حفظ مسودة OCR");
+    } finally {
       setAiBusy(false);
-      notify("err", ex instanceof Error ? ex.message : "خطأ أثناء حفظ الفاتورة");
     }
-  }
-
-  async function postOcrAsExpense() {
-    if (!pendingOcr) return;
-    const br = selectedBranchId;
-    if (!br) return notify("err", "اختر فرع العمليات أولاً.");
-    try {
-      const curr = pickCurr(pendingOcr.currency);
-      const amt = parseMinor(pendingOcr.total_amount || "0", decOf(curr));
-      setAiBusy(true);
-      const { error } = await supabase.rpc("post_smart_expense", {
-        p_org: orgId, p_branch: br, p_date: pendingOcr.issue_date || todayISO(),
-        p_currency: curr, p_amount_minor: amt.toString(),
-        p_memo: `${pendingOcr.party_name ? pendingOcr.party_name + " — " : ""}${pendingOcr.summary_ar}`,
-        p_key: `ocr-exp-${Date.now()}`,
-      });
-      setAiBusy(false);
-      if (error) return notify("err", error.message);
-      notify("ok", `تم ترحيل الفاتورة كمصروف (${formatMinor(amt, decOf(curr))} ${curr}) ✓`);
-      setPendingOcr(null);
-      onReload();
-    } catch (ex) { setAiBusy(false); notify("err", ex instanceof Error ? ex.message : "خطأ بالمبلغ"); }
   }
 
   async function submitBarcodeStockIn(e: FormEvent) {
@@ -456,39 +493,57 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
     const { data: uData } = await supabase.auth.getUser();
     const uid = uData.user?.id;
     if (!br || !uid) return notify("err", "اختر فرع العمليات وتأكد من تسجيل الدخول.");
-    if (salePayMode === "credit" && !saleParty.trim()) return notify("err", "اكتب اسم العميل للبيع الآجل");
     try {
       const curr = saleCart[0].currency;
-      const totalMinor = saleCart.reduce((s, it) => s + it.unit_minor * BigInt(it.qty), ZERO);
+      const totalMinor = saleCart.reduce((sum, item) => sum + item.unit_minor * BigInt(item.qty), ZERO);
+      const paidMinor = salePayMode === "credit" ? ZERO : totalMinor;
+      const contact = saleContacts.find((item) =>
+        item.id === saleContactId && item.currency === curr && ["customer", "both"].includes(item.kind)
+      );
+      if (paidMinor < totalMinor && !contact) {
+        throw new Error("اختر عميلاً مسجلاً بعملة الفاتورة للبيع الآجل؛ الاسم النصي وحده لا ينشئ ذمة محاسبية");
+      }
+      const cashboxId = paidMinor > ZERO
+        ? resolveCashboxSelection(cashboxes, br, curr, saleCashboxId)
+        : "";
+      if (paidMinor > ZERO && !cashboxId) {
+        throw new Error("اختر صندوقاً مطابقاً لفرع الفاتورة وعملتها قبل الترحيل");
+      }
+
       setAiBusy(true);
       const invNum = `POS-${Date.now().toString().slice(-6)}`;
-      const { data: inv, error: e1 } = await supabase.from("invoices").insert({
+      const { data: inv, error: invoiceError } = await supabase.from("invoices").insert({
         org_id: orgId, branch_id: br, kind: "sales", number: invNum,
-        party_name: saleParty.trim() || null, currency: curr,
-        issue_date: todayISO(), status: "draft", total_minor: totalMinor.toString(), created_by: uid,
+        party_name: contact?.name ?? null, contact_id: contact?.id ?? null, currency: curr,
+        issue_date: todayISO(), status: "draft", total_minor: totalMinor.toString(),
+        paid_minor: paidMinor.toString(), created_by: uid,
       }).select("id").single();
-      if (e1 || !inv) { setAiBusy(false); return notify("err", e1?.message ?? "تعذر إنشاء الفاتورة"); }
+      if (invoiceError || !inv) throw new Error(invoiceError?.message ?? "تعذر إنشاء الفاتورة");
 
-      const { error: e2 } = await supabase.from("invoice_lines").insert(saleCart.map((it) => ({
-        invoice_id: inv.id, org_id: orgId, product_id: it.product_id,
-        qty_milli: (BigInt(it.qty) * BigInt(1000)).toString(),
-        unit_minor: it.unit_minor.toString(), discount_bp: 0, tax_bp: 0,
+      const { error: linesError } = await supabase.from("invoice_lines").insert(saleCart.map((item) => ({
+        invoice_id: inv.id, org_id: orgId, product_id: item.product_id,
+        qty_milli: (BigInt(item.qty) * 1000n).toString(),
+        unit_minor: item.unit_minor.toString(), discount_bp: 0, tax_bp: 0,
       })));
-      if (e2) { setAiBusy(false); return notify("err", e2.message); }
+      if (linesError) throw new Error(`حُفظت مسودة ${invNum} لكن تعذر حفظ سطورها: ${linesError.message}`);
 
-      const paidMinor = salePayMode === "credit" ? ZERO : totalMinor;
-      const { error: e3 } = await supabase.rpc("post_sales_invoice_pro", {
+      const { error: postError } = await supabase.rpc("post_sales_invoice_pro", {
         p_invoice: inv.id, p_paid_minor: paidMinor.toString(),
-        p_contact_id: null, p_due_date: null, p_key: `pos-bc-${inv.id}`,
+        p_contact_id: contact?.id ?? null, p_due_date: null, p_key: `pos-bc-${inv.id}`,
+        p_cashbox_id: cashboxId || null,
       });
-      setAiBusy(false);
-      if (e3) return notify("err", `تعذر ترحيل فاتورة البيع: ${e3.message}`);
-      notify("ok", `تم إصدار وترحيل فاتورة البيع ${invNum} عبر الباركود بدقة BigInt 100% ✓`);
+      if (postError) throw new Error(`حُفظت المسودة ${invNum} لكن تعذر الترحيل: ${postError.message}`);
+
+      notify("ok", `تم إصدار وترحيل فاتورة البيع ${invNum} عبر الباركود ✓`);
       speakAr("تم إصدار فاتورة البيع بالباركود بنجاح");
-      setSaleCart([]); setSaleParty(""); setSaleCode("");
+      setSaleCart([]); setSaleContactId(""); setSaleCashboxId(""); setSaleCode("");
       void loadProducts();
       onReload();
-    } catch (ex) { setAiBusy(false); notify("err", ex instanceof Error ? ex.message : "خطأ بالبيع"); }
+    } catch (ex) {
+      notify("err", ex instanceof Error ? ex.message : "خطأ بالبيع");
+    } finally {
+      setAiBusy(false);
+    }
   }
 
   async function runVoiceWithGemini(spoken: string) {
@@ -556,31 +611,51 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
         let pid = pendingCmd.product_id || "";
         const qtyMilli = parseMinor(pendingCmd.qty || "1", 3);
         const totalMinor = parseMinor(pendingCmd.amount || "0", d);
-        const unitMinor = qtyMilli > ZERO ? (totalMinor * BigInt(1000)) / qtyMilli : totalMinor;
+        if (qtyMilli <= ZERO || totalMinor <= ZERO) throw new Error("كمية البيع وإجمالي الفاتورة يجب أن يكونا أكبر من صفر");
+        const unitMinor = roundDiv(totalMinor * 1000n, qtyMilli);
+        const verifiedTotal = roundDiv(qtyMilli * unitMinor, 1000n);
+        if (verifiedTotal !== totalMinor) throw new Error("الكمية والإجمالي لا ينتجان سعراً دقيقاً بوحدات العملة الصغرى؛ عدّل تفاصيل البيع قبل الترحيل");
+        const paidMinor = pendingCmd.payment_mode === "credit"
+          ? ZERO
+          : pendingCmd.payment_mode === "partial"
+            ? parseMinor(pendingCmd.paid_amount || "0", d)
+            : totalMinor;
+        if (paidMinor < ZERO || paidMinor > totalMinor) throw new Error("المبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة");
+        if (paidMinor < totalMinor && !pendingCmd.contact_id) {
+          throw new Error("البيع الآجل أو الجزئي يحتاج اختيار عميل مسجل حتى تُثبت الذمة بشكل صحيح");
+        }
+        const cashboxId = paidMinor > ZERO
+          ? resolveCashboxSelection(cashboxes, br, curr, saleCashboxId)
+          : "";
+        if (paidMinor > ZERO && !cashboxId) {
+          throw new Error("اختر صندوقاً مطابقاً لفرع البيع وعملته؛ لا يمكن ترحيل قبض دون تحديد الصندوق");
+        }
         if (!pid) {
           const { data: qp, error: qe } = await supabase.rpc("upsert_quick_product", {
             p_org: orgId, p_name: pendingCmd.product_name || "مبيعات عامة",
             p_currency: curr, p_price_minor: unitMinor.toString(), p_cost_minor: "0", p_track_stock: false,
           });
-          if (qe || !qp) throw new Error(qe?.message ?? "تعذر إنشاء الصنف");
+          if (qe || !(qp as { id?: string } | null)?.id) throw new Error(qe?.message ?? "تعذر إنشاء الصنف");
           pid = (qp as { id: string }).id;
         }
-        const { data: inv, error: e1 } = await supabase.from("invoices").insert({
+        const { data: inv, error: invoiceError } = await supabase.from("invoices").insert({
           org_id: orgId, branch_id: br, kind: "sales", number: `AI-${Date.now().toString().slice(-6)}`,
-          party_name: pendingCmd.party_name || null, currency: curr,
-          issue_date: todayISO(), status: "draft", total_minor: totalMinor.toString(), created_by: uid,
+          party_name: pendingCmd.party_name || null, contact_id: pendingCmd.contact_id || null,
+          currency: curr, issue_date: todayISO(), status: "draft",
+          total_minor: totalMinor.toString(), paid_minor: paidMinor.toString(), created_by: uid,
         }).select("id").single();
-        if (e1 || !inv) throw new Error(e1?.message ?? "تعذر إنشاء الفاتورة");
-        await supabase.from("invoice_lines").insert({
+        if (invoiceError || !inv) throw new Error(invoiceError?.message ?? "تعذر إنشاء الفاتورة");
+        const { error: lineError } = await supabase.from("invoice_lines").insert({
           invoice_id: inv.id, org_id: orgId, product_id: pid,
           qty_milli: qtyMilli.toString(), unit_minor: unitMinor.toString(), discount_bp: 0, tax_bp: 0,
         });
-        const paidMinor = pendingCmd.payment_mode === "credit" ? ZERO : (pendingCmd.payment_mode === "partial" ? parseMinor(pendingCmd.paid_amount || "0", d) : totalMinor);
-        const { error: e3 } = await supabase.rpc("post_sales_invoice_pro", {
+        if (lineError) throw new Error(`حُفظت مسودة البيع لكن تعذر حفظ سطرها: ${lineError.message}`);
+        const { error: postError } = await supabase.rpc("post_sales_invoice_pro", {
           p_invoice: inv.id, p_paid_minor: paidMinor.toString(),
           p_contact_id: pendingCmd.contact_id || null, p_due_date: null, p_key: `ai-sale-${inv.id}`,
+          p_cashbox_id: cashboxId || null,
         });
-        if (e3) throw new Error(e3.message);
+        if (postError) throw new Error(`حُفظت المسودة لكن تعذر الترحيل: ${postError.message}`);
       }
       setAiBusy(false);
       notify("ok", `تم التنفيذ بنجاح بدقة BigInt 100%: ${pendingCmd.summary_ar} ✓`);
@@ -602,7 +677,6 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
     recRef.current = rec; setListening(true); rec.start();
   }
 
-  const cartCurr = saleCart[0]?.currency ?? (currencies[0]?.code ?? "USD");
   const cartTotal = saleCart.reduce((s, i) => s + i.unit_minor * BigInt(i.qty), ZERO);
 
   return (
@@ -759,11 +833,25 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
                   ))}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <input value={saleParty} onChange={(e) => setSaleParty(e.target.value)} placeholder="اسم العميل (اختياري للنقدي / إلزامي للآجل)" className="px-3 py-2 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2]" />
                     <select value={salePayMode} onChange={(e) => setSalePayMode(e.target.value as "cash" | "credit")} className="px-3 py-2 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2]">
-                      <option value="cash">دفع كاش كامل</option>
-                      <option value="credit">آجل (دين على العميل)</option>
+                      <option value="cash">دفع نقدي كامل</option>
+                      <option value="credit">آجل — على حساب عميل مسجل</option>
                     </select>
+                    {salePayMode === "credit" ? (
+                      <select value={saleContactId} onChange={(e) => setSaleContactId(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2]" aria-label="عميل البيع الآجل">
+                        <option value="">اختر عميلاً مسجلاً بعملة {cartCurr}</option>
+                        {saleContacts.filter((contact) => contact.currency === cartCurr && ["customer", "both"].includes(contact.kind)).map((contact) => (
+                          <option key={contact.id} value={contact.id}>{contact.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <select value={resolvedSaleCashboxId} onChange={(e) => setSaleCashboxId(e.target.value)} className="px-3 py-2 rounded-xl bg-[#F7F9FC] border border-[#E4EAF2]" aria-label="صندوق قبض البيع">
+                        <option value="">اختر صندوقاً مطابقاً لعملة {cartCurr}</option>
+                        {saleCashboxOptions.map((cashbox) => (
+                          <option key={cashbox.id} value={cashbox.id}>{cashbox.name} — {cashbox.currency}</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E4EAF2]">
@@ -789,6 +877,17 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
             <button type="button" onClick={() => setPendingCmd(null)}><X className="w-4 h-4" /></button>
           </div>
           <div>الوصف: <strong>{pendingCmd.summary_ar}</strong> | المبلغ: <strong>{pendingCmd.amount ?? "—"} {pickCurr(pendingCmd.currency)}</strong></div>
+          {canOperate && pendingCmd.action === "quick_sale" && pendingCmd.payment_mode !== "credit" && (
+            <div className="space-y-1">
+              <label htmlFor="voice-ai-sale-cashbox" className="font-semibold">صندوق القبض لعملة {pickCurr(pendingCmd.currency)}</label>
+              <select id="voice-ai-sale-cashbox" value={resolveCashboxSelection(cashboxes, selectedBranchId, pickCurr(pendingCmd.currency), saleCashboxId)} onChange={(e) => setSaleCashboxId(e.target.value)} className="w-full rounded-xl border border-[#E4EAF2] bg-white p-2">
+                <option value="">اختر صندوقاً مطابقاً أو اتركه للاختيار التلقائي عند وجود واحد فقط</option>
+                {cashboxesForBranchCurrency(cashboxes, selectedBranchId, pickCurr(pendingCmd.currency)).map((cashbox) => (
+                  <option key={cashbox.id} value={cashbox.id}>{cashbox.name} — {cashbox.currency}</option>
+                ))}
+              </select>
+            </div>
+          )}
           {canOperate && (
             <div className="flex gap-2">
               <button type="button" disabled={aiBusy} onClick={() => void executePendingCommand()} className="px-4 py-2 bg-[#2869DB] text-white rounded-xl font-bold inline-flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> اعتماد وترحيل</button>
@@ -816,17 +915,11 @@ export function VoiceAndThermalSuite({ orgId, role, branches, currencies, notify
           )}
           {canOperate && (
             <div className="flex flex-wrap gap-2 pt-1">
-              <button type="button" disabled={aiBusy} onClick={() => void saveOcrInvoice("sales", true)} className="px-3.5 py-2 bg-[#2869DB] text-white rounded-xl font-bold inline-flex items-center gap-1">
-                <ShoppingCart className="w-3.5 h-3.5" /> إضافة وترحيل كفاتورة بيع
+              <button type="button" disabled={aiBusy} onClick={() => void saveOcrInvoice("sales")} className="px-3.5 py-2 bg-[#2869DB] text-white rounded-xl font-bold inline-flex items-center gap-1">
+                <ShoppingCart className="w-3.5 h-3.5" /> حفظ مسودة بيع للمراجعة
               </button>
-              <button type="button" disabled={aiBusy} onClick={() => void saveOcrInvoice("sales", false)} className="px-3.5 py-2 bg-white border border-[#2869DB] text-[#2869DB] rounded-xl font-bold">
-                حفظ كمسودة بيع
-              </button>
-              <button type="button" disabled={aiBusy} onClick={() => void saveOcrInvoice("purchase", false)} className="px-3.5 py-2 bg-white border border-[#E4EAF2] text-[#152743] rounded-xl font-bold">
-                مسودة فاتورة شراء
-              </button>
-              <button type="button" disabled={aiBusy} onClick={() => void postOcrAsExpense()} className="px-3.5 py-2 bg-white border border-[#E4EAF2] text-[#C2410C] rounded-xl font-bold">
-                ترحيل كمصروف
+              <button type="button" disabled={aiBusy} onClick={() => void saveOcrInvoice("purchase")} className="px-3.5 py-2 bg-white border border-[#E4EAF2] text-[#152743] rounded-xl font-bold">
+                حفظ مسودة فاتورة شراء
               </button>
             </div>
           )}
