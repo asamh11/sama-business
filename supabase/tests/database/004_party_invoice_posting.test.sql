@@ -121,6 +121,23 @@ select isnt(public.post_sales_invoice_pro(
  (select id from cashboxes where name='Main USD')
 ),null,'sales invoice posts with partial receipt');
 
+select throws_ok(
+  $select public.reverse_journal_entry(
+    (select journal_entry_id from public.invoices where number='SALE-1'),
+    'reverse-linked-sales-invoice-1',null,current_date
+  )$,
+  '55000',null,
+  'general journal reversal rejects an invoice-linked journal entry'
+);
+select throws_ok(
+  $select public.reverse_journal_entry(
+    (select journal_entry_id from public.contact_transactions
+     where idempotency_key='sale-post-1:sales-receipt'),
+    'reverse-linked-sales-receipt-1',null,current_date
+  )$,
+  '55000',null,
+  'general journal reversal rejects a party receipt linked journal entry'
+);
 select is((select status from invoices where number='SALE-1'),'posted','sales invoice is posted');
 select is((select total_minor::text from invoices where number='SALE-1'),'1050','sales total includes tax');
 select is((select paid_minor::text from invoices where number='SALE-1'),'400','sales receipt amount is stored');
