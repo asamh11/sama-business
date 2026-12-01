@@ -367,6 +367,7 @@ insert into public.products(
  'SKU-WAVG-1','Weighted Average Test','USD',1000,101,true
 );
 
+reset role;
 insert into public.stock_movements(
  org_id,product_id,branch_id,qty_milli,unit_cost_minor,created_by
 ) values
@@ -374,6 +375,7 @@ insert into public.stock_movements(
   'e2000000-0000-0000-0000-000000000001',3000,101,'c2000000-0000-0000-0000-000000000001'),
  ('a2000000-0000-0000-0000-000000000001','f2000000-0000-0000-0000-000000000002',
   'e2000000-0000-0000-0000-000000000001',2000,102,'c2000000-0000-0000-0000-000000000001');
+set local role authenticated;
 
 select public.post_journal_entry(
  'a2000000-0000-0000-0000-000000000001',
