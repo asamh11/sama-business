@@ -535,6 +535,12 @@ insert into public.invoices(
   'USD',current_date,current_date+30,'draft',1000,500,
   'c2000000-0000-0000-0000-000000000001');
 
+select is(
+ (select contact_id from public.invoices where number='SALE-LIMIT-REJECT'),
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ 'over-limit test invoice is linked to the configured customer'
+);
+
 insert into public.invoice_lines(
  invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
 ) values
