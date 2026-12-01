@@ -5,7 +5,7 @@
 begin;
 
 create or replace function public.post_sales_invoice(p_invoice uuid, p_key text) returns uuid
-language plpgsql security definer set search_path = pg_catalog, public, extensions, auth, pg_temp as $
+language plpgsql security definer set search_path = pg_catalog, public, extensions, auth, pg_temp as $$
 declare
   v_inv invoices%rowtype; v_set org_settings%rowtype;
   v_taxable bigint; v_tax bigint; v_cogs bigint; v_total bigint;
