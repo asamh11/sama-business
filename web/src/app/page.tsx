@@ -1187,8 +1187,8 @@ export default function HomePage() {
 
           {/* TAB 1: OVERVIEW */}
           {section === "home" && <RoyalHomeDashboard orgId={activeOrgId} orgName={orgs.find((o) => o.id === activeOrgId)?.name ?? "Sama Business"} baseCurrency={(orgs.find((o) => o.id === activeOrgId) as { base_currency?: string } | undefined)?.base_currency ?? currencies[0]?.code ?? "USD"} currencies={currencies} branchesCount={branches.length} accountsCount={accounts.length} onNavigate={(s) => setSection(s as never)} />}
-          {(section === "home" || section === "sales" || section === "inventory") && <VoiceAndThermalSuite orgId={activeOrgId} role={role} branches={branches} currencies={currencies} notify={notify} onReload={() => void loadOrgData(activeOrgId)} />}
-          {section === "home" && <SmartAiHub mode="home" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
+          {(section === "home" || section === "sales" || section === "inventory") && <VoiceAndThermalSuite orgId={activeOrgId} role={role} branches={branches} currencies={currencies} cashboxes={cashboxes} notify={notify} onReload={() => void loadOrgData(activeOrgId)} />}
+          {section === "home" && <SmartAiHub mode="home" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} cashboxes={cashboxes} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
           
           {section === "home" && (
             <details className="sama-classic-home-details bg-white border border-[#E4EAF2] rounded-2xl p-3.5 my-3">
@@ -1686,7 +1686,7 @@ export default function HomePage() {
             </div>
           )}
 
-          {section === "ai" && <SmartAiHub mode="ai" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
+          {section === "ai" && <SmartAiHub mode="ai" orgId={activeOrgId} role={role} branches={branches} accounts={accounts} currencies={currencies} cashboxes={cashboxes} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
           {section === "contacts" && <DebtsProPanel orgId={activeOrgId} role={role} branches={branches} currencies={currencies} notify={notify} askConfirm={askConfirm} onReload={() => void loadOrgData(activeOrgId)} />}
           {section === "inventory" && <InventoryView orgId={activeOrgId} role={role} branches={branches} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} />}
           {(section === "sales" || section === "purchases") && <InvoicesView kind={section === "purchases" ? "purchase" : "sales"} orgId={activeOrgId} userId={user.id} role={role} branches={branches} accounts={accounts} cashboxes={cashboxes} currencies={currencies} defaultCurrency={activeOrg?.default_currency ?? activeOrg?.base_currency ?? "USD"} notify={notify} askConfirm={askConfirm} onPosted={() => void loadOrgData(activeOrgId)} />}
