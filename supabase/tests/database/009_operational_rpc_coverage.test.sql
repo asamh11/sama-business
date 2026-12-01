@@ -368,6 +368,57 @@ select is(
   current_setting('test.entries_before_transfer'),
   'internal inventory transfer creates no revenue, expense, or journal entry'
 );
+
+-- Fractional transfer: after the write-off above, 2.5 units carry 253 minor
+-- units. Moving 1.25 units transfers 127 minor units (half rounds away).
+select is(
+ public.transfer_inventory_between_branches(
+   current_setting('test.org_id')::uuid,
+   current_setting('test.branch_id')::uuid,
+   current_setting('test.target_branch_id')::uuid,
+   current_setting('test.rounding_product_id')::uuid,
+   '1250',current_date,'fractional weighted-average transfer','ops-transfer-avg-1'
+ )->>'value_minor',
+ '127',
+ 'branch transfer uses exact source carrying value before rounding'
+);
+select is(
+ (select count(*)::text from public.stock_movements sm
+  where sm.transfer_id=(select id from public.inventory_transfers
+   where org_id=current_setting('test.org_id')::uuid
+     and idempotency_key='ops-transfer-avg-1')),
+ '4',
+ 'fractional branch transfer records paired two-layer movements'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.transfer_id=(select id from public.inventory_transfers
+   where org_id=current_setting('test.org_id')::uuid
+     and idempotency_key='ops-transfer-avg-1')
+    and sm.branch_id=current_setting('test.branch_id')::uuid),
+ '-127000',
+ 'fractional transfer source issue equals the exact transfer value'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.transfer_id=(select id from public.inventory_transfers
+   where org_id=current_setting('test.org_id')::uuid
+     and idempotency_key='ops-transfer-avg-1')
+    and sm.branch_id=current_setting('test.target_branch_id')::uuid),
+ '127000',
+ 'fractional transfer destination receipt equals the exact transfer value'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.org_id=current_setting('test.org_id')::uuid
+    and sm.product_id=current_setting('test.rounding_product_id')::uuid
+    and sm.branch_id in (current_setting('test.branch_id')::uuid,current_setting('test.target_branch_id')::uuid)),
+ '253000',
+ 'fractional branch transfer preserves total carrying value exactly'
+);
 select throws_ok(
   $$select public.transfer_inventory_between_branches(
     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
