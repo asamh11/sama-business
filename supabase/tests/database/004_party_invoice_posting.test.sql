@@ -555,6 +555,43 @@ select is((select sum(direction::numeric*amount_minor::numeric)::text
    and account_side='receivable' and currency='USD'),
  '400','credit exposure after the partial sale equals the unpaid balance');
 
+update public.contacts
+set credit_limit_minor=300
+where creation_key='credit-limit-customer-1';
+
+insert into public.invoices(
+ id,org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
+ status,total_minor,paid_minor,created_by
+) values (
+ '12000000-0000-0000-0000-000000000012',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'e2000000-0000-0000-0000-000000000001',
+ 'sales','SALE-LIMIT-CASH','Limited Customer',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ 'USD',current_date,null,'draft',1000,1000,
+ 'c2000000-0000-0000-0000-000000000001'
+);
+
+insert into public.invoice_lines(
+ invoice_id,org_id,product_id,qty_milli,unit_minor,discount_bp,tax_bp
+) values (
+ '12000000-0000-0000-0000-000000000012',
+ 'a2000000-0000-0000-0000-000000000001',
+ 'f2000000-0000-0000-0000-000000000003',1000,1000,0,0
+);
+
+select isnt(public.post_sales_invoice_pro(
+ '12000000-0000-0000-0000-000000000012','1000',
+ (select id from public.contacts where creation_key='credit-limit-customer-1'),
+ null,'sale-limit-cash',(select id from public.cashboxes where name='Main USD')
+),null,'fully paid cash sale remains allowed when prior exposure is already over limit');
+
+select is((select sum(direction::numeric*amount_minor::numeric)::text
+ from public.contact_transactions
+ where contact_id=(select id from public.contacts where creation_key='credit-limit-customer-1')
+   and account_side='receivable' and currency='USD'),
+ '400','fully paid sale does not increase existing receivable exposure');
+
 select throws_ok($limit$select public.post_sales_invoice_pro(
  '12000000-0000-0000-0000-000000000011','500',
  (select id from public.contacts where creation_key='credit-limit-customer-1'),
