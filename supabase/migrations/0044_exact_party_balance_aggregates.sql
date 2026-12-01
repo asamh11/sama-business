@@ -184,7 +184,7 @@ begin
     'id',id,'name',name,'phone',phone,'kind',kind,'account_side',account_side,
     'currency',currency,'balance_minor',balance::text,'current_minor',current_amt::text,'overdue_1_30',overdue_1_30::text,'overdue_31_60',overdue_31_60::text,'overdue_60_plus',overdue_60_plus::text,'credit_limit_minor',credit_limit_minor::text,
     'due_date',due_date,'notes',notes,'overdue_days',overdue_days,
-    'utilization_pct',case when credit_limit_minor>0 then round(balance*100.0/credit_limit_minor)::int else 0 end
+    'utilization_pct',case when credit_limit_minor>0 then least(round(balance*100.0/credit_limit_minor),2147483647::numeric)::int else 0 end
   ) order by name),'[]'::jsonb)
   into v_contacts from grouped;
 
