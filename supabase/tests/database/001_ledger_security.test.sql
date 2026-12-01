@@ -97,18 +97,18 @@ select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000
 update public.accounts set is_active=false
 where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $select public.post_journal_entry(
+  $$select public.post_journal_entry(
     'a0000000-0000-0000-0000-000000000001',null,current_date,
     'Inactive account test','inactive-account-posting-1',
     public.test_lines('100','d0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000005')
   )$,
-  '55000',null,
+  '  ,null,
   'new journal postings cannot use an inactive account'
 );
 update public.accounts set is_active=true
 where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $update public.accounts set is_active=false where id='d0000000-0000-0000-0000-000000000001'$,
+  $$update public.accounts set is_active=false where id='d0000000-0000-0000-0000-000000000001'$,
   '55000',null,
   'an account with a nonzero ledger balance cannot be deactivated'
 );
@@ -171,22 +171,22 @@ select throws_ok($$insert into cashboxes(org_id, name, currency, account_id) val
 select lives_ok($insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$,
   'cashbox on an asset account accepted');
 select throws_ok(
-  $update public.cashboxes set currency='EUR' where name='Main USD'$,
+  $$update public.cashboxes set currency='EUR' where name='Main USD'$,
   '55000',null,
   'cashbox currency cannot change when historical ledger lines use USD'
 );
 select throws_ok(
-  $update public.cashboxes set account_id='d0000000-0000-0000-0000-000000000004' where name='Main USD'$,
+  $$update public.cashboxes set account_id='d0000000-0000-0000-0000-000000000004' where name='Main USD'$,
   '55000',null,
   'cashbox account cannot be reassigned after ledger activity'
 );
 select throws_ok(
-  $update public.cashboxes set branch_id='e0000000-0000-0000-0000-000000000001' where name='Main USD'$,
+  $$update public.cashboxes set branch_id='e0000000-0000-0000-0000-000000000001' where name='Main USD'$,
   '55000',null,
   'cashbox branch cannot be reassigned after ledger activity'
 );
 select lives_ok(
-  $update public.cashboxes set name='Main USD Renamed' where name='Main USD'$,
+  $$update public.cashboxes set name='Main USD Renamed' where name='Main USD'$,
   'cashbox name remains editable without changing historical identity'
 );
 select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'c1', public.test_lines(p_amount => '100', p_cur => 'SYP'))$$,
