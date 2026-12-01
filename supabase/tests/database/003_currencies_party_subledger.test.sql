@@ -118,7 +118,9 @@ select ok((public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')
 select ok((public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'summary')::text like '%receivable%','aging summary identifies subledger side');
 
 -- Party balances can exceed bigint in aggregate even though every immutable
--- transaction is individually stored as bigint minor units.
+-- transaction is individually stored as bigint minor units. Seed these rows as
+-- the database owner because clients cannot write directly to the immutable ledger.
+reset role;
 insert into public.contact_transactions(
  org_id,contact_id,account_side,kind,currency,amount_minor,direction,
  source_type,source_id,idempotency_key,request_hash,created_by
@@ -127,12 +129,14 @@ insert into public.contact_transactions(
   (select id from contacts where creation_key='contact-open-001'),
   'receivable','adjustment','USD',5000000000000000000,1,
   'adjustment',null,'large-party-adjustment-1',
-  extensions.digest(convert_to('large-party-adjustment-1','UTF8'),'sha256'),auth.uid()),
+  extensions.digest(convert_to('large-party-adjustment-1','UTF8'),'sha256'),'c1000000-0000-0000-0000-000000000001'),
  ('a1000000-0000-0000-0000-000000000001',
   (select id from contacts where creation_key='contact-open-001'),
   'receivable','adjustment','USD',5000000000000000000,1,
   'adjustment',null,'large-party-adjustment-2',
-  extensions.digest(convert_to('large-party-adjustment-2','UTF8'),'sha256'),auth.uid());
+  extensions.digest(convert_to('large-party-adjustment-2','UTF8'),'sha256'),'c1000000-0000-0000-0000-000000000001');
+
+select public.test_as('c1000000-0000-0000-0000-000000000001');
 
 select is(
  (select jsonb_typeof(item->'total_minor')
