@@ -679,7 +679,7 @@ select throws_ok(
   (select id from public.cashboxes where name='General Source Box'),
   current_setting('test.cash_destination_box')::uuid,
   '100',current_date,'mixed scope transfer','ops-global-to-branch-transfer-1'
- )$,
+ )$query$,
  '22023',null,
  'global cashboxes cannot transfer directly to a branch-assigned cashbox'
 );
