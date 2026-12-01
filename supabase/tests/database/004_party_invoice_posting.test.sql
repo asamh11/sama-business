@@ -305,9 +305,10 @@ select is((select sum(debit)::text from journal_lines where entry_id=(select jou
 
 -- Fractional duplicate purchase lines must retain the exact GL inventory value.
 insert into public.invoices(
- org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
+ id,org_id,branch_id,kind,number,party_name,contact_id,currency,issue_date,due_date,
  status,total_minor,paid_minor,created_by
 ) values (
+ '12000000-0000-0000-0000-000000000007',
  'a2000000-0000-0000-0000-000000000001',
  'e2000000-0000-0000-0000-000000000001',
  'purchase','PUR-ROUNDING-1','Supplier One',
