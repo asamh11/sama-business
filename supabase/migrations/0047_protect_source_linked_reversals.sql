@@ -61,6 +61,11 @@ begin
     return v_old_id;
   end if;
 
+  if e.reverses_entry_id is not null then
+    raise exception 'reversal entries cannot be reversed; create a new correcting journal entry'
+      using errcode = '55000';
+  end if;
+
   -- Follow one reversal link so reversing a historical reversal cannot bypass
   -- the source-document guard and silently re-open its financial effect.
   v_source_entry := coalesce(e.reverses_entry_id,e.id);
