@@ -49,6 +49,18 @@ insert into org_settings(
  'd2000000-0000-0000-0000-000000000006',
  'd2000000-0000-0000-0000-000000000008'
 );
+select throws_ok(
+ $update public.accounts set is_active=false
+   where id='d2000000-0000-0000-0000-000000000004'$,
+ '55000',null,
+ 'configured inventory control account cannot be deactivated'
+);
+select throws_ok(
+ $update public.accounts set type='expense'
+   where id='d2000000-0000-0000-0000-000000000001'$,
+ '55000',null,
+ 'configured receivables control account cannot be retyped before posting'
+);
 
 insert into products(id,org_id,sku,name,currency,price_minor,cost_minor,tax_bp)
 values ('f2000000-0000-0000-0000-000000000001',
