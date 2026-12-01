@@ -623,5 +623,66 @@ select ok(
   'invoice insights return a top products array'
 );
 
+
+-- Organization-wide cashboxes (branch_id NULL) can transfer to each other,
+-- but may not transfer to a branch-assigned cashbox.
+insert into public.accounts(id,org_id,code,name,type) values
+ ('dc000000-0000-0000-0000-000000000004',current_setting('test.org_id')::uuid,'990004','General Source Asset','asset'),
+ ('dc000000-0000-0000-0000-000000000005',current_setting('test.org_id')::uuid,'990005','General Destination Asset','asset'),
+ ('dc000000-0000-0000-0000-000000000006',current_setting('test.org_id')::uuid,'990006','General Cash Transfer Offset','equity');
+
+insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
+ (current_setting('test.org_id')::uuid,null,'General Source Box','USD','dc000000-0000-0000-0000-000000000004'),
+ (current_setting('test.org_id')::uuid,null,'General Destination Box','USD','dc000000-0000-0000-0000-000000000005');
+
+select public.post_journal_entry(
+ current_setting('test.org_id')::uuid,null,current_date,
+ 'Opening general cashbox balance','ops-global-cashbox-opening-1',
+ jsonb_build_array(
+  jsonb_build_object('account_id','dc000000-0000-0000-0000-000000000004','currency','USD','debit','5000','credit','0'),
+  jsonb_build_object('account_id','dc000000-0000-0000-0000-000000000006','currency','USD','debit','0','credit','5000')
+ )
+);
+
+select isnt(
+ public.transfer_cashbox_balance(
+  current_setting('test.org_id')::uuid,
+  (select id from public.cashboxes where name='General Source Box'),
+  (select id from public.cashboxes where name='General Destination Box'),
+  '2500',current_date,'general-to-general transfer','ops-global-cashbox-transfer-1'
+ ),
+ null,
+ 'two organization-wide cashboxes can transfer balances without a branch assignment'
+);
+
+select is(
+ (select sum(jl.debit-jl.credit)::text
+  from public.journal_lines jl
+  where jl.org_id=current_setting('test.org_id')::uuid
+    and jl.account_id='dc000000-0000-0000-0000-000000000004'
+    and jl.currency='USD'),
+ '2500',
+ 'global cashbox transfer decreases the source balance'
+);
+select is(
+ (select sum(jl.debit-jl.credit)::text
+  from public.journal_lines jl
+  where jl.org_id=current_setting('test.org_id')::uuid
+    and jl.account_id='dc000000-0000-0000-0000-000000000005'
+    and jl.currency='USD'),
+ '2500',
+ 'global cashbox transfer increases the destination balance'
+);
+select throws_ok(
+ $select public.transfer_cashbox_balance(
+  current_setting('test.org_id')::uuid,
+  (select id from public.cashboxes where name='General Source Box'),
+  current_setting('test.cash_destination_box')::uuid,
+  '100',current_date,'mixed scope transfer','ops-global-to-branch-transfer-1'
+ )$,
+ '22023',null,
+ 'global cashboxes cannot transfer directly to a branch-assigned cashbox'
+);
+
 select * from finish();
 rollback;
