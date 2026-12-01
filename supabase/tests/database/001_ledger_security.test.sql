@@ -154,6 +154,9 @@ select lives_ok($query$insert into cashboxes(org_id, name, currency, account_id)
 insert into public.branches(id,org_id,name) values
  ('e0000000-0000-0000-0000-000000000002',
   'a0000000-0000-0000-0000-000000000001','Second Branch');
+insert into public.accounts(id,org_id,code,name,type) values
+ ('d0000000-0000-0000-0000-000000000004',
+  'a0000000-0000-0000-0000-000000000001','1010','Branch Cash','asset');
 insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
  ('a0000000-0000-0000-0000-000000000001',
   'e0000000-0000-0000-0000-000000000001',
