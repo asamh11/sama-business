@@ -622,6 +622,14 @@ select ok(
   jsonb_typeof(public.get_top_habits(current_setting('test.org_id')::uuid,6)->'top_products')='array',
   'invoice insights return a top products array'
 );
+select ok(
+  not exists (
+    select 1
+    from jsonb_array_elements(public.get_financial_summary(current_setting('test.org_id')::uuid,null,null)->'accounts') a
+    where jsonb_typeof(a->'debit')<>'string' or jsonb_typeof(a->'credit')<>'string'
+  ),
+  'financial summary returns every debit and credit as exact decimal strings'
+);
 
 
 -- Organization-wide cashboxes (branch_id NULL) can transfer to each other,
