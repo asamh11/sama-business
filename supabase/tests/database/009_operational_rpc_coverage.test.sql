@@ -258,14 +258,23 @@ select is(
  '-254000',
  'adjustment movement value exactly equals the write-off journal amount'
 );
+select set_config(
+ 'test.adjustment_entry_id',
+ (public.record_inventory_adjustment(
+   current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+   current_setting('test.rounding_product_id')::uuid,'-2500',null,
+   'fractional weighted-average write-off',current_date,'ops-adjust-avg-out'
+ )->>'journal_entry_id'),
+ true
+);
 select is(
  (select sum(jl.debit-jl.credit)::text
   from public.journal_lines jl
-  where jl.org_id=current_setting('test.org_id')::uuid
+  where jl.entry_id=current_setting('test.adjustment_entry_id')::uuid
     and jl.account_id=(select inventory_account_id from public.org_settings where org_id=current_setting('test.org_id')::uuid)
     and jl.currency='USD'),
- '253',
- 'inventory GL balance matches the remaining weighted-average stock value'
+ '-254',
+ 'inventory GL credit exactly matches the adjustment carrying value'
 );
 select is(
  (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
@@ -531,7 +540,7 @@ select is(
   'retrying an identical cashbox transfer returns the original journal entry'
 );
 select throws_ok(
-  $$$select public.transfer_cashbox_balance(
+  $query$select public.transfer_cashbox_balance(
     current_setting('test.org_id')::uuid,
     current_setting('test.cash_source_box')::uuid,
     current_setting('test.cash_destination_box')::uuid,
