@@ -44,6 +44,26 @@ select is(
   (current_date - 3)::text,
   'smart opening debt journal uses the caller-supplied posting date'
 );
+select is(
+ public.post_smart_debt_in(
+   current_setting('test.org_id')::uuid,
+   current_setting('test.branch_id')::uuid,
+   current_date - 3,
+   'USD','1000','Test Customer','Opening debt','ops-debt-1'
+ )::text,
+ current_setting('test.contact_id'),
+ 'retrying smart opening debt with the same key and payload returns the original contact'
+);
+select throws_ok(
+ $select public.post_smart_debt_in(
+   current_setting('test.org_id')::uuid,
+   current_setting('test.branch_id')::uuid,
+   current_date - 2,
+   'USD','1000','Test Customer','Opening debt','ops-debt-1'
+ )$,
+ '23505',null,
+ 'reusing the smart debt key with a different posting date is rejected'
+);
 select lives_ok(
   $$select public.post_debt_collection(current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,current_setting('test.contact_id')::uuid,current_date,'250','ops-collection-1')$$,
   'smart debt collection uses the existing contact payment ledger'
