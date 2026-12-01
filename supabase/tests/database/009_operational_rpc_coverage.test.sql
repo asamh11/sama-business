@@ -278,19 +278,19 @@ select is(
 );
 select throws_ok(
  $$update public.products set currency='EUR'
-   where id=current_setting('test.rounding_product_id')::uuid$,
+   where id=current_setting('test.rounding_product_id')::uuid$$,
  '55000',null,
  'product currency cannot change after stock or invoice history exists'
 );
 select throws_ok(
  $$update public.products set track_stock=false
-   where id=current_setting('test.rounding_product_id')::uuid$,
+   where id=current_setting('test.rounding_product_id')::uuid$$,
  '55000',null,
  'stock tracking cannot be disabled after stock history exists'
 );
 select lives_ok(
  $$update public.products set cost_minor=777, name='Weighted Average Test Renamed'
-   where id=current_setting('test.rounding_product_id')::uuid$,
+   where id=current_setting('test.rounding_product_id')::uuid$$,
  'product master cost and name remain editable without rewriting historical movement costs'
 );
 select is(
