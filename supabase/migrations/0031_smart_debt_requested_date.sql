@@ -166,6 +166,137 @@ $function$;
 revoke all on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) from public, anon;
 grant execute on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) to authenticated;
 
+-- General journal reversals are restricted to standalone/manual entries.
+-- Source-linked invoices, party movements, inventory operations, and cashbox
+-- transfers must be reversed through their own document workflow; reversing
+-- only their journal lines would desynchronize subsidiary ledgers or stock.
+create or replace function public.reverse_journal_entry(
+  p_entry uuid,
+  p_key text,
+  p_memo text default null,
+  p_date date default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions, auth, pg_temp
+as $function$
+declare
+  e public.journal_entries%rowtype;
+  v_id uuid;
+  v_old_id uuid;
+  v_old_hash bytea;
+  v_hash bytea;
+begin
+  select * into e
+  from public.journal_entries
+  where id = p_entry;
+  if not found or not public.has_role(
+    e.org_id, array['owner','admin','accountant']::public.member_role[]
+  ) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  select * into e
+  from public.journal_entries
+  where id = p_entry
+  for update;
+  if not found then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if p_key is null or length(btrim(p_key)) = 0 or length(p_key) > 200 then
+    raise exception 'idempotency key must be 1-200 characters' using errcode = '22023';
+  end if;
+
+  v_hash := extensions.digest(convert_to(
+    'reverse|' || p_entry::text || '|' || coalesce(p_date::text, '') || '|' || coalesce(p_memo, ''),
+    'UTF8'
+  ), 'sha256');
+
+  perform pg_advisory_xact_lock(hashtextextended(e.org_id::text || ':journal:' || p_key, 0));
+
+  select id, request_hash
+  into v_old_id, v_old_hash
+  from public.journal_entries
+  where org_id = e.org_id and idempotency_key = p_key;
+  if found then
+    if v_old_hash is distinct from v_hash then
+      raise exception 'idempotency key already used by a different request' using errcode = '23505';
+    end if;
+    return v_old_id;
+  end if;
+
+  if exists (
+    select 1 from public.journal_entries where reverses_entry_id = p_entry
+  ) then
+    raise exception 'entry already reversed' using errcode = '23505';
+  end if;
+
+  if exists (
+    select 1 from public.invoices i
+    where i.org_id = e.org_id and i.journal_entry_id = p_entry
+  ) or exists (
+    select 1 from public.contact_transactions t
+    where t.org_id = e.org_id and t.journal_entry_id = p_entry
+  ) or exists (
+    select 1 from public.audit_logs a
+    where a.org_id = e.org_id
+      and (
+        (a.action = 'inventory_adjustment'
+          and a.data->'result'->>'journal_entry_id' = p_entry::text)
+        or (a.action = 'cashbox_transfer' and a.entity_id = p_entry)
+        or (a.action = 'barcode_stock_in'
+          and (a.data->>'key') || ':ledger' = e.idempotency_key)
+      )
+  ) or e.idempotency_key like '%:sales-ledger'
+    or e.idempotency_key like '%:purchase-ledger'
+    or e.idempotency_key like '%:ledger' then
+    raise exception
+      'source-linked journal entries must be reversed from their originating invoice, party, or inventory workflow'
+      using errcode = '55000';
+  end if;
+
+  perform a.id
+  from public.accounts a
+  where a.org_id = e.org_id
+    and a.id in (
+      select distinct jl.account_id
+      from public.journal_lines jl
+      where jl.entry_id = e.id
+    )
+  order by a.id
+  for update;
+
+  insert into public.journal_entries(
+    org_id, branch_id, entry_date, memo, idempotency_key,
+    request_hash, reverses_entry_id, created_by
+  )
+  values (
+    e.org_id, e.branch_id,
+    coalesce(p_date, (now() at time zone 'UTC')::date),
+    coalesce(p_memo, 'Reversal of ' || e.id),
+    p_key, v_hash, e.id, auth.uid()
+  )
+  returning id into v_id;
+
+  insert into public.journal_lines(entry_id, org_id, account_id, currency, debit, credit)
+  select v_id, org_id, account_id, currency, credit, debit
+  from public.journal_lines
+  where entry_id = e.id;
+
+  insert into public.audit_logs(org_id, actor, action, entity, entity_id, data)
+  values (
+    e.org_id, auth.uid(), 'reverse', 'journal_entry', e.id,
+    jsonb_build_object('reversal', v_id)
+  );
+
+  return v_id;
+end;
+$function$;
+
+revoke all on function public.reverse_journal_entry(uuid,text,text,date) from public, anon;
+grant execute on function public.reverse_journal_entry(uuid,text,text,date) to authenticated;
+
 comment on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) is
   'Creates a customer opening debt and balanced journal using the caller-supplied posting date; idempotent by organization and key.';
 
