@@ -419,6 +419,29 @@ select is(
   '1',
   'cashbox transfer is recorded once in the audit log'
 );
+select throws_ok(
+  $select public.post_journal_entry(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    current_date,
+    'Attempted cashbox overdraft',
+    'ops-cashbox-overdraft-1',
+    jsonb_build_array(
+      jsonb_build_object(
+        'account_id',(select account_id from public.cashboxes
+          where id=current_setting('test.cash_source_box')::uuid),
+        'currency','USD','debit','0','credit','2600'
+      ),
+      jsonb_build_object(
+        'account_id',(select id from public.accounts
+          where org_id=current_setting('test.org_id')::uuid and code='6000'),
+        'currency','USD','debit','2600','credit','0'
+      )
+    )
+  )$,
+  '23514',null,
+  'general journal posting cannot make a cashbox balance negative'
+);
 
 select lives_ok(
   $$select public.post_journal_entry_safe(
