@@ -122,19 +122,19 @@ select isnt(public.post_sales_invoice_pro(
 ),null,'sales invoice posts with partial receipt');
 
 select throws_ok(
-  $select public.reverse_journal_entry(
+  $query$select public.reverse_journal_entry(
     (select journal_entry_id from public.invoices where number='SALE-1'),
     'reverse-linked-sales-invoice-1',null,current_date
-  )$,
+  )$query$,
   '55000',null,
   'general journal reversal rejects an invoice-linked journal entry'
 );
 select throws_ok(
-  $select public.reverse_journal_entry(
+  $query$select public.reverse_journal_entry(
     (select journal_entry_id from public.contact_transactions
      where idempotency_key='sale-post-1:sales-receipt'),
     'reverse-linked-sales-receipt-1',null,current_date
-  )$,
+  )$query$,
   '55000',null,
   'general journal reversal rejects a party receipt linked journal entry'
 );
@@ -263,10 +263,10 @@ select is((select settlement_journal_entry_id from invoices where number='SALE-C
  (select id from journal_entries where memo='Cash sale receipt - SALE-CASH'),
  'cash sale stores its settlement journal reference');
 select throws_ok(
-  $select public.reverse_journal_entry(
+  $query$select public.reverse_journal_entry(
     (select settlement_journal_entry_id from public.invoices where number='SALE-CASH'),
     'reverse-cash-sale-settlement-1',null,current_date
-  )$,
+  )$query$,
   '55000',null,
   'general journal reversal rejects a cash-only invoice settlement entry'
 );
