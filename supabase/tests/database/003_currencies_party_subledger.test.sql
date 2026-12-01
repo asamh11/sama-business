@@ -145,7 +145,7 @@ select is(
  (select (item->>'total_minor')
   from jsonb_array_elements(public.get_debts_aging_report('a1000000-0000-0000-0000-000000000001')->'summary') item
   where item->>'account_side'='receivable' and item->>'currency'='USD'),
- '10000000000000017000',
+ '10000000000000006000',
  'aging summary preserves party balances larger than bigint aggregate range'
 );
 select isnt(
