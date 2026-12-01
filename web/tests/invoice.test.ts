@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { roundDiv, computeLine, computeInvoice, weightedAvgCost, stockAfterIssue, parsePercentToBp, MAX_MINOR } from "../src/lib/invoice.ts";
-import { parseMinor } from "../src/lib/money.ts";
+import { formatMinor, parseMinor } from "../src/lib/money.ts";
 
 const B = (n: number) => BigInt(n);
 
@@ -61,6 +61,14 @@ test("weighted average cost and negative-stock guard", () => {
   assert.throws(() => stockAfterIssue(B(1000), B(0)), /issued quantity/);
   assert.throws(() => weightedAvgCost(B(10000), B(-1), B(1000), B(200)), /average unit cost/);
   assert.throws(() => weightedAvgCost(B(10000), B(100), B(0), B(200)), /incoming quantity/);
+});
+
+test("barcode quantity increments remain exact in milli units", () => {
+  const quantity = parseMinor("9007199254740993.125", 3);
+  const incremented = quantity + 1000n;
+  assert.equal(incremented, 9007199254740994125n);
+  assert.equal(formatMinor(incremented, 3), "9,007,199,254,740,994.125");
+  assert.equal(formatMinor(parseMinor("0.2", 3) + 1000n, 3), "1.200");
 });
 
 test("money parser rejects malformed thousands separators and preserves large values", () => {
