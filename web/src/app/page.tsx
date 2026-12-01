@@ -799,7 +799,7 @@ export default function HomePage() {
   }
 
   function handleReverse(entryId: string) {
-    askConfirm("تأكيد عكس القيد", "سيُنشأ قيد عكسي يلغي أثر هذا القيد، ولا يمكن عكس القيد مرتين. هل تريد المتابعة؟", () => doReverse(entryId));
+    askConfirm("تأكيد عكس القيد", "يمكن عكس القيود اليدوية فقط من هنا. القيود المرتبطة بفواتير أو دفعات أو مخزون يجب معالجتها من المستند الأصلي حتى لا يختل دفتر الأطراف أو المخزون.", () => doReverse(entryId));
   }
   async function doReverse(entryId: string) {
     setBusy(true);
@@ -1531,7 +1531,7 @@ export default function HomePage() {
                                 <div key={l.id} className="flex justify-between border-t border-slate-800/60 pt-1">
                                   <span>{acc ? `${acc.code} - ${acc.name}` : l.account_id}</span>
                                   <span className="font-mono">
-                                    {Number(l.debit) > 0
+                                    {BigInt(String(l.debit ?? "0")) > 0n
                                       ? `مدين ${formatMinor(l.debit, dec)} ${l.currency}`
                                       : `دائن ${formatMinor(l.credit, dec)} ${l.currency}`}
                                   </span>

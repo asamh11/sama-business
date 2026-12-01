@@ -51,6 +51,50 @@ select ok(
   'background audit exposes the five checks behind its score'
 );
 
+insert into public.accounts(id,org_id,code,name,type) values
+ ('d9000000-0000-0000-0000-000000000001','a9000000-0000-0000-0000-000000000001','1000','Large Cash Asset','asset'),
+ ('d9000000-0000-0000-0000-000000000002','a9000000-0000-0000-0000-000000000001','4000','Large Sales Revenue','revenue');
+insert into public.cashboxes(org_id,branch_id,name,currency,account_id) values
+ ('a9000000-0000-0000-0000-000000000001',null,'Large USD Cash','USD','d9000000-0000-0000-0000-000000000001');
+
+select public.post_journal_entry(
+ 'a9000000-0000-0000-0000-000000000001',null,current_date,
+ 'Large revenue test 1','dashboard-large-revenue-1',
+ jsonb_build_array(
+  jsonb_build_object('account_id','d9000000-0000-0000-0000-000000000001','currency','USD','debit','5000000000000000000','credit','0'),
+  jsonb_build_object('account_id','d9000000-0000-0000-0000-000000000002','currency','USD','debit','0','credit','5000000000000000000')
+ )
+);
+select public.post_journal_entry(
+ 'a9000000-0000-0000-0000-000000000001',null,current_date,
+ 'Large revenue test 2','dashboard-large-revenue-2',
+ jsonb_build_array(
+  jsonb_build_object('account_id','d9000000-0000-0000-0000-000000000001','currency','USD','debit','5000000000000000000','credit','0'),
+  jsonb_build_object('account_id','d9000000-0000-0000-0000-000000000002','currency','USD','debit','0','credit','5000000000000000000')
+ )
+);
+
+select is(
+ public.get_executive_dashboard('a9000000-0000-0000-0000-000000000001',30)
+   #>> '{store_financials,0,revenue}',
+ '10000000000000000000',
+ 'dashboard preserves revenue aggregates above bigint range as exact strings'
+);
+select is(
+ public.get_executive_dashboard('a9000000-0000-0000-0000-000000000001',30)
+   #>> '{store_financials,0,cash}',
+ '10000000000000000000',
+ 'dashboard preserves cash aggregates above bigint range as exact strings'
+);
+select is(
+ (select item->>'credit'
+  from jsonb_array_elements(public.get_financial_summary('a9000000-0000-0000-0000-000000000001',null,null)->'accounts') item
+  where item->>'code'='4000' and item->>'currency'='USD'),
+ '10000000000000000000',
+ 'general-ledger summary preserves account totals above bigint range as exact strings'
+);
+
+
 select public.test_as_dashboard('c9000000-0000-0000-0000-000000000001','anon');
 select throws_ok(
   $$select public.get_executive_dashboard('a9000000-0000-0000-0000-000000000001',30)$$,
