@@ -57,7 +57,8 @@ insert into accounts (id, org_id, code, name, type) values
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '1000', 'Cash', 'asset'),
   ('d0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', '4000', 'Revenue', 'revenue'),
   ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', '1000', 'Cash', 'asset'),
-  ('d0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', '1010', 'Replacement Cash', 'asset');
+  ('d0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', '1010', 'Replacement Cash', 'asset'),
+  ('d0000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001', '9000', 'Inactive Test Account', 'expense');
 insert into activation_codes (code_hash, plan_code, months)
   values (extensions.digest(convert_to('TEST-CODE-0001', 'UTF8'), 'sha256'), 'shop', 1),
          (extensions.digest(convert_to('TEST-CODE-0002', 'UTF8'), 'sha256'), 'mall', 1),
@@ -94,17 +95,23 @@ select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000
 select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', null, public.test_lines())$$,
   '22023', null, 'missing idempotency key rejected');
 update public.accounts set is_active=false
-where id='d0000000-0000-0000-0000-000000000002';
+where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $$select public.post_journal_entry(
+  $select public.post_journal_entry(
     'a0000000-0000-0000-0000-000000000001',null,current_date,
-    'Inactive account test','inactive-account-posting-1',public.test_lines()
-  )$$,
+    'Inactive account test','inactive-account-posting-1',
+    public.test_lines('100','d0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000005')
+  )$,
   '55000',null,
   'new journal postings cannot use an inactive account'
 );
 update public.accounts set is_active=true
-where id='d0000000-0000-0000-0000-000000000002';
+where id='d0000000-0000-0000-0000-000000000005';
+select throws_ok(
+  $update public.accounts set is_active=false where id='d0000000-0000-0000-0000-000000000001'$,
+  '55000',null,
+  'an account with a nonzero ledger balance cannot be deactivated'
+);
 
 -- permissions -----------------------------------------------------------------------
 select public.test_as('c0000000-0000-0000-0000-000000000002');
