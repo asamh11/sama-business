@@ -13,7 +13,7 @@ create or replace function public.post_purchase_invoice(
   p_due_date date default null,
   p_cashbox_id uuid default null
 ) returns uuid
-language plpgsql security definer set search_path=public,extensions as $$
+language plpgsql security definer set search_path=pg_catalog,public,extensions,auth,pg_temp as $
 declare
   v_inv public.invoices%rowtype;
   v_contact public.contacts%rowtype;
