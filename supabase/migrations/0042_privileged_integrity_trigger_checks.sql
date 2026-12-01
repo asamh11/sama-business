@@ -203,7 +203,7 @@ begin
       from public.journal_lines jl
       where jl.org_id = old.org_id and jl.account_id = old.id
       group by jl.currency
-      having sum(jl.debit - jl.credit) <> 0
+      having sum(jl.debit::numeric - jl.credit::numeric) <> 0
     ) into v_has_balance;
 
     if v_has_balance then
