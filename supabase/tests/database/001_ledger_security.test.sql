@@ -97,12 +97,12 @@ select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000
 update public.accounts set is_active=false
 where id='d0000000-0000-0000-0000-000000000005';
 select throws_ok(
-  $$select public.post_journal_entry(
+  $select public.post_journal_entry(
     'a0000000-0000-0000-0000-000000000001',null,current_date,
     'Inactive account test','inactive-account-posting-1',
     public.test_lines('100','d0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000005')
   )$,
-  '  ,null,
+  '55000',null,
   'new journal postings cannot use an inactive account'
 );
 update public.accounts set is_active=true
