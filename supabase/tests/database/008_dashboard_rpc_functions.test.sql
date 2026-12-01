@@ -86,6 +86,13 @@ select is(
  '10000000000000000000',
  'dashboard preserves cash aggregates above bigint range as exact strings'
 );
+select is(
+ (select item->>'credit'
+  from jsonb_array_elements(public.get_financial_summary('a9000000-0000-0000-0000-000000000001',null,null)->'accounts') item
+  where item->>'code'='4000' and item->>'currency'='USD'),
+ '10000000000000000000',
+ 'general-ledger summary preserves account totals above bigint range as exact strings'
+);
 
 
 select public.test_as_dashboard('c9000000-0000-0000-0000-000000000001','anon');
