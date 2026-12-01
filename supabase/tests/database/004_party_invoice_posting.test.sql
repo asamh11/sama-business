@@ -262,6 +262,14 @@ select isnt(public.post_sales_invoice_pro(
 select is((select settlement_journal_entry_id from invoices where number='SALE-CASH'),
  (select id from journal_entries where memo='Cash sale receipt - SALE-CASH'),
  'cash sale stores its settlement journal reference');
+select throws_ok(
+  $select public.reverse_journal_entry(
+    (select settlement_journal_entry_id from public.invoices where number='SALE-CASH'),
+    'reverse-cash-sale-settlement-1',null,current_date
+  )$,
+  '55000',null,
+  'general journal reversal rejects a cash-only invoice settlement entry'
+);
 
 select is((select sum(debit)::text from journal_lines
  where entry_id=(select settlement_journal_entry_id from invoices where number='SALE-CASH')),
