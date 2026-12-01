@@ -77,6 +77,16 @@ select is(
   '2000',
   'barcode retry with the same idempotency key does not duplicate stock'
 );
+select throws_ok(
+  $query$select public.barcode_stock_in(
+    current_setting('test.org_id')::uuid,
+    current_setting('test.branch_id')::uuid,
+    'BC-TEST-1','Barcode Test Product','USD','2000','100','3000',
+    true,'ops-barcode-1'
+  )$query$,
+  '23505',null,
+  'barcode stock-in rejects a different quantity with an existing idempotency key'
+);
 select set_config('test.stock_product_id',(
   select id::text from public.products
   where org_id=current_setting('test.org_id')::uuid and sku='BC-TEST-1'
