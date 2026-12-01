@@ -97,7 +97,7 @@ begin
   -- A zero limit remains unlimited for legacy contacts; positive limits cap
   -- the complete open receivable plus the unpaid portion of this invoice.
   -- The customer row is already locked, serializing concurrent invoice posts.
-  if v_contact_id is not null and v_contact.credit_limit_minor > 0 then
+  if v_contact_id is not null and v_contact.credit_limit_minor > 0 and v_total > v_paid then
     select coalesce(sum(t.direction::numeric * t.amount_minor::numeric), 0)
     into v_open_balance
     from public.contact_transactions t
