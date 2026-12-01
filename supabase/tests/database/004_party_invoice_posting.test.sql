@@ -51,13 +51,13 @@ insert into org_settings(
 );
 select throws_ok(
  $$update public.accounts set is_active=false
-   where id='d2000000-0000-0000-0000-000000000004'$,
+   where id='d2000000-0000-0000-0000-000000000004'$$,
  '55000',null,
  'configured inventory control account cannot be deactivated'
 );
 select throws_ok(
  $$update public.accounts set type='expense'
-   where id='d2000000-0000-0000-0000-000000000001'$,
+   where id='d2000000-0000-0000-0000-000000000001'$$,
  '55000',null,
  'configured receivables control account cannot be retyped before posting'
 );
