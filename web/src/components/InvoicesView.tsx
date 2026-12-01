@@ -172,7 +172,7 @@ export function InvoicesView({ kind, orgId, userId, role, branches, accounts, cu
     setLines((prev) => {
       const existingIdx = prev.findIndex((l) => l.productId === pr.id);
       if (existingIdx >= 0) {
-        return prev.map((l, idx) => idx !== existingIdx ? l : { ...l, qty: String((Number(l.qty) || 0) + 1) });
+        return prev.map((l, idx) => idx !== existingIdx ? l : { ...l, qty: fmtQty((parseMinor(l.qty, 3) + 1000n).toString()) });
       }
       const emptyIdx = prev.findIndex((l) => !l.productId && !l.itemQuery.trim());
       const newLine: DraftLine = { productId: pr.id, itemQuery: pr.name, qty: "1", unitPrice: priceStr, discPct: "0", taxPct: String(pr.tax_bp / 100) };
