@@ -56,7 +56,8 @@ insert into subscriptions (org_id, plan_code) values
 insert into accounts (id, org_id, code, name, type) values
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '1000', 'Cash', 'asset'),
   ('d0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', '4000', 'Revenue', 'revenue'),
-  ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', '1000', 'Cash', 'asset');
+  ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', '1000', 'Cash', 'asset'),
+  ('d0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', '1010', 'Replacement Cash', 'asset');
 insert into activation_codes (code_hash, plan_code, months)
   values (extensions.digest(convert_to('TEST-CODE-0001', 'UTF8'), 'sha256'), 'shop', 1),
          (extensions.digest(convert_to('TEST-CODE-0002', 'UTF8'), 'sha256'), 'mall', 1),
@@ -160,8 +161,27 @@ select is((select reverses_entry_id from journal_entries where idempotency_key =
 -- cashboxes -----------------------------------------------------------------------------------
 select throws_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Bad', 'USD', 'd0000000-0000-0000-0000-000000000002')$$,
   '22023', null, 'cashbox on a non-asset account rejected');
-select lives_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$$,
+select lives_ok($insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Main USD', 'USD', 'd0000000-0000-0000-0000-000000000001')$,
   'cashbox on an asset account accepted');
+select throws_ok(
+  $update public.cashboxes set currency='EUR' where name='Main USD'$,
+  '55000',null,
+  'cashbox currency cannot change when historical ledger lines use USD'
+);
+select throws_ok(
+  $update public.cashboxes set account_id='d0000000-0000-0000-0000-000000000004' where name='Main USD'$,
+  '55000',null,
+  'cashbox account cannot be reassigned after ledger activity'
+);
+select throws_ok(
+  $update public.cashboxes set branch_id='e0000000-0000-0000-0000-000000000001' where name='Main USD'$,
+  '55000',null,
+  'cashbox branch cannot be reassigned after ledger activity'
+);
+select lives_ok(
+  $update public.cashboxes set name='Main USD Renamed' where name='Main USD'$,
+  'cashbox name remains editable without changing historical identity'
+);
 select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', 'c1', public.test_lines(p_amount => '100', p_cur => 'SYP'))$$,
   '22023', null, 'a line in another currency on a cashbox account is rejected');
 select throws_ok($$update accounts set type = 'expense' where id = 'd0000000-0000-0000-0000-000000000001'$$,
