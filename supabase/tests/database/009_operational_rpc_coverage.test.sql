@@ -55,12 +55,12 @@ select is(
  'retrying smart opening debt with the same key and payload returns the original contact'
 );
 select throws_ok(
- $select public.post_smart_debt_in(
+ $query$select public.post_smart_debt_in(
    current_setting('test.org_id')::uuid,
    current_setting('test.branch_id')::uuid,
    current_date - 2,
    'USD','1000','Test Customer','Opening debt','ops-debt-1'
- )$,
+ )$query$,
  '23505',null,
  'reusing the smart debt key with a different posting date is rejected'
 );
