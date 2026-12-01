@@ -674,7 +674,7 @@ select is(
  'global cashbox transfer increases the destination balance'
 );
 select throws_ok(
- $test$select public.transfer_cashbox_balance(
+ $query$select public.transfer_cashbox_balance(
   current_setting('test.org_id')::uuid,
   (select id from public.cashboxes where name='General Source Box'),
   current_setting('test.cash_destination_box')::uuid,
