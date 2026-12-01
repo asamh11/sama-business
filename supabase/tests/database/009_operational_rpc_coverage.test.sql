@@ -545,7 +545,7 @@ select throws_ok(
     current_setting('test.cash_source_box')::uuid,
     current_setting('test.cash_destination_box')::uuid,
     '2400',current_date,'changed amount','ops-cashbox-transfer-1'
-  )$$,
+  )$query$,
   '23505',null,
   'reusing a cashbox transfer key with different values is rejected'
 );
