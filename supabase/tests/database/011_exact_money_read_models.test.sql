@@ -1,6 +1,6 @@
 -- 011: browser-facing financial read models preserve exact BIGINT values.
 begin;
-select plan(7);
+select plan(8);
 
 select is(
   (select data_type from information_schema.columns where table_schema='public' and table_name='v_products_safe' and column_name='price_minor'),
@@ -41,6 +41,14 @@ select ok(
   position('p.price_minor::text' in pg_get_functiondef('public.get_top_habits(uuid,integer)'::regprocedure)) > 0
   and position('p.cost_minor::text' in pg_get_functiondef('public.get_top_habits(uuid,integer)'::regprocedure)) > 0,
   'top product recommendations return price and cost as exact text'
+);
+
+select ok(
+  position('sum(jl.debit::numeric)' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
+  and position('sum(jl.credit::numeric)' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
+  and position("'debit',debit::text" in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
+  and position("'credit',credit::text" in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0,
+  'general-ledger summary aggregates with numeric and serializes exact money as strings'
 );
 
 select * from finish();
