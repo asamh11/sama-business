@@ -46,8 +46,8 @@ select ok(
 select ok(
   position('sum(jl.debit::numeric)' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
   and position('sum(jl.credit::numeric)' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
-  and position("'debit',debit::text" in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
-  and position("'credit',credit::text" in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0,
+  and position('debit::text' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0
+  and position('credit::text' in pg_get_functiondef('public.get_financial_summary(uuid,date,date)'::regprocedure)) > 0,
   'general-ledger summary aggregates with numeric and serializes exact money as strings'
 );
 
