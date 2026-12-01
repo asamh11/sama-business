@@ -169,6 +169,6 @@ begin
     where id=p_invoice;
   return v_entry;
 end;
-$function$
+$function$;
 
 commit;
