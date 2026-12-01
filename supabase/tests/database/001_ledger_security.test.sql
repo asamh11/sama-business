@@ -144,6 +144,14 @@ select results_eq(
   'reversal mirrors the original exactly');
 select is((select reverses_entry_id from journal_entries where idempotency_key = 'r1'),
   (select id from journal_entries where idempotency_key = 'k1'), 'reversal links to the original');
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   (select id from journal_entries where idempotency_key='r1'),
+   'reverse-reversal-r1'
+ )$query$,
+ '55000',null,
+ 'a reversal entry cannot itself be reversed'
+);
 
 -- cashboxes -----------------------------------------------------------------------------------
 select throws_ok($$insert into cashboxes(org_id, name, currency, account_id) values ('a0000000-0000-0000-0000-000000000001', 'Bad', 'USD', 'd0000000-0000-0000-0000-000000000002')$$,
