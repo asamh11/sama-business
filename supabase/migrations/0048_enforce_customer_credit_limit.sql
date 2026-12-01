@@ -156,5 +156,3 @@ begin
 end;
 $function$
 
-
-commit;
