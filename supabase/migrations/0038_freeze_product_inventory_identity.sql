@@ -48,6 +48,13 @@ $function$;
 
 revoke all on function public.guard_product_inventory_identity() from public, anon, authenticated;
 
+-- Product ownership is immutable even when an editor belongs to both tenants.
+drop trigger if exists products_org_fixed on public.products;
+create trigger products_org_fixed
+before update on public.products
+for each row
+execute function public.forbid_org_change();
+
 drop trigger if exists products_inventory_identity_guard on public.products;
 create trigger products_inventory_identity_guard
 before update of currency, track_stock on public.products
