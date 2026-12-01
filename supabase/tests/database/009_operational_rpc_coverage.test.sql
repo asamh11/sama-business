@@ -218,6 +218,66 @@ select is(
   'branch view preserves the total while exposing the branch dimension'
 );
 
+-- Fractional moving-average adjustment: 3 units @ 101 + 2 units @ 102,
+-- then write off 2.5 units. Exact carrying value is 254 minor units, not 253.
+select lives_ok(
+ $select public.barcode_stock_in(
+   current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+   'BC-AVG-1','Weighted Average Test','USD','2000','101','3000',true,'ops-barcode-avg-1'
+ )$,
+ 'first weighted-average layer is received'
+);
+select lives_ok(
+ $select public.barcode_stock_in(
+   current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+   'BC-AVG-1','Weighted Average Test','USD','2000','102','2000',true,'ops-barcode-avg-2'
+ )$,
+ 'second weighted-average layer is received'
+);
+select set_config('test.rounding_product_id',(
+ select id::text from public.products
+ where org_id=current_setting('test.org_id')::uuid and sku='BC-AVG-1'
+),true);
+
+select is(
+ public.record_inventory_adjustment(
+   current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+   current_setting('test.rounding_product_id')::uuid,'-2500',null,
+   'fractional weighted-average write-off',current_date,'ops-adjust-avg-out'
+ )->>'value_minor',
+ '254',
+ 'stock write-off rounds the exact moving-average carrying value'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.org_id=current_setting('test.org_id')::uuid
+    and sm.product_id=current_setting('test.rounding_product_id')::uuid
+    and sm.branch_id=current_setting('test.branch_id')::uuid
+    and sm.qty_milli<0),
+ '-254000',
+ 'adjustment movement value exactly equals the write-off journal amount'
+);
+select is(
+ (select sum(jl.debit-jl.credit)::text
+  from public.journal_lines jl
+  where jl.org_id=current_setting('test.org_id')::uuid
+    and jl.account_id=(select inventory_account_id from public.org_settings where org_id=current_setting('test.org_id')::uuid)
+    and jl.currency='USD'),
+ '253',
+ 'inventory GL balance matches the remaining weighted-average stock value'
+);
+select is(
+ (select sum(sm.qty_milli::numeric*sm.unit_cost_minor)::text
+  from public.stock_movements sm
+  where sm.org_id=current_setting('test.org_id')::uuid
+    and sm.product_id=current_setting('test.rounding_product_id')::uuid
+    and sm.branch_id=current_setting('test.branch_id')::uuid),
+ '253000',
+ 'remaining stock carries exactly the GL inventory balance after write-off'
+);
+
+
 select lives_ok(
   $$insert into public.branches(org_id,name)
     values(current_setting('test.org_id')::uuid,'Inventory Transfer Target Branch')$$,
