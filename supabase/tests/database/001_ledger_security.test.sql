@@ -92,6 +92,18 @@ select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000
   '23503', null, 'unknown currency rejected');
 select throws_ok($$select public.post_journal_entry('a0000000-0000-0000-0000-000000000001', null, current_date, 'x', null, public.test_lines())$$,
   '22023', null, 'missing idempotency key rejected');
+update public.accounts set is_active=false
+where id='d0000000-0000-0000-0000-000000000002';
+select throws_ok(
+  $$select public.post_journal_entry(
+    'a0000000-0000-0000-0000-000000000001',null,current_date,
+    'Inactive account test','inactive-account-posting-1',public.test_lines()
+  )$$,
+  '55000',null,
+  'new journal postings cannot use an inactive account'
+);
+update public.accounts set is_active=true
+where id='d0000000-0000-0000-0000-000000000002';
 
 -- permissions -----------------------------------------------------------------------
 select public.test_as('c0000000-0000-0000-0000-000000000002');
