@@ -445,9 +445,13 @@ select is(
   from public.journal_lines jl
   where jl.org_id='a2000000-0000-0000-0000-000000000001'
     and jl.account_id='d2000000-0000-0000-0000-000000000004'
-    and jl.currency='USD'),
+    and jl.currency='USD'
+    and jl.entry_id in (
+      select je.id from public.journal_entries je
+      where je.memo in ('Opening weighted-average inventory','Sales invoice SALE-WAVG')
+    )),
  '253',
- 'inventory general-ledger balance equals the remaining stock carrying value'
+ 'inventory general-ledger balance for the test item equals the remaining stock carrying value'
 );
 
 select * from finish();
