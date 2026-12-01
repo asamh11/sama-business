@@ -171,3 +171,4 @@ begin
 end;
 $function$
 
+commit;
