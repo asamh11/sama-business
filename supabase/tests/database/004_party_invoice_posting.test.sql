@@ -151,6 +151,14 @@ select throws_ok(
   'general journal reversal rejects a party receipt linked journal entry'
 );
 select is((select status from invoices where number='SALE-1'),'posted','sales invoice is posted');
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   (select journal_entry_id from invoices where number='SALE-1'),
+   'reverse-sales-invoice-1'
+ )$query$,
+ '55000',null,
+ 'posted sales invoice cannot be reversed without its stock and party subledgers'
+);
 select is((select total_minor::text from invoices where number='SALE-1'),'1050','sales total includes tax');
 select is((select paid_minor::text from invoices where number='SALE-1'),'400','sales receipt amount is stored');
 select is((select sum(direction::bigint*amount_minor)::text from contact_transactions
@@ -247,6 +255,14 @@ select isnt(public.post_purchase_invoice(
 ),null,'purchase invoice posts with supplier payment');
 
 select is((select status from invoices where number='PUR-1'),'posted','purchase invoice is posted');
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   (select journal_entry_id from invoices where number='PUR-1'),
+   'reverse-purchase-invoice-1'
+ )$query$,
+ '55000',null,
+ 'posted purchase invoice cannot be reversed without its stock and party subledgers'
+);
 select is((select total_minor::text from invoices where number='PUR-1'),'1050','purchase total includes input tax');
 select is((select paid_minor::text from invoices where number='PUR-1'),'200','supplier payment amount is stored');
 select is((select sum(direction::bigint*amount_minor)::text from contact_transactions
