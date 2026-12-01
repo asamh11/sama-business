@@ -1,0 +1,172 @@
+-- 0031: respect the caller-supplied posting date for smart opening debts.
+-- The previous wrapper accepted p_date but delegated to create_contact(), which
+-- always posted an opening journal entry with current_date.
+begin;
+
+create or replace function public.post_smart_debt_in(
+  p_org uuid,
+  p_branch uuid,
+  p_date date,
+  p_currency text,
+  p_amount_minor text,
+  p_party text,
+  p_memo text,
+  p_key text
+) returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions, auth, pg_temp
+as $function$
+declare
+  v_name text;
+  v_currency text;
+  v_notes text;
+  v_amount bigint;
+  v_request_hash bytea;
+  v_contact public.contacts%rowtype;
+  v_settings public.org_settings%rowtype;
+  v_entry uuid;
+  v_lines jsonb;
+begin
+  if auth.uid() is null or not public.has_role(
+    p_org, array['owner','admin','accountant']::public.member_role[]
+  ) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  v_name := coalesce(nullif(btrim(p_party), ''), 'دائن');
+  v_currency := upper(p_currency);
+  v_notes := nullif(btrim(coalesce(p_memo, '')), '');
+
+  if p_date is null
+     or v_name is null or length(v_name) not between 1 and 200
+     or p_currency is null or length(p_currency) <> 3
+     or p_amount_minor is null or p_amount_minor !~ '^[1-9][0-9]{0,17}$'
+     or p_key is null or length(btrim(p_key)) not between 1 and 150 then
+    raise exception 'invalid smart debt details' using errcode = '22023';
+  end if;
+
+  v_amount := p_amount_minor::bigint;
+
+  if not exists (
+    select 1
+    from public.organization_currencies
+    where org_id = p_org and currency_code = v_currency and enabled
+  ) then
+    raise exception 'currency is not enabled for this organization' using errcode = '22023';
+  end if;
+
+  if p_branch is not null and not exists (
+    select 1 from public.branches where id = p_branch and org_id = p_org
+  ) then
+    raise exception 'invalid branch' using errcode = '22023';
+  end if;
+
+  -- Serialize same-key retries before checking/inserting the contact.
+  perform pg_advisory_xact_lock(
+    hashtextextended(p_org::text || ':smart-debt-in:' || p_key, 0)
+  );
+
+  -- Keep the exact request fingerprint format used by create_contact().
+  v_request_hash := extensions.digest(convert_to(jsonb_build_object(
+    'name', v_name,
+    'kind', 'customer',
+    'currency', v_currency,
+    'phone', null,
+    'email', null,
+    'credit_limit', '0',
+    'notes', p_memo,
+    'opening', v_amount,
+    'side', 'receivable',
+    'due', null,
+    'branch', p_branch
+  )::text, 'UTF8'), 'sha256');
+
+  select * into v_contact
+  from public.contacts
+  where org_id = p_org and creation_key = p_key
+  for update;
+
+  if found then
+    if v_contact.request_hash is distinct from v_request_hash then
+      raise exception 'idempotency key reused with different contact data' using errcode = '23505';
+    end if;
+    return v_contact.id;
+  end if;
+
+  select * into v_settings
+  from public.org_settings
+  where org_id = p_org;
+
+  if not found
+     or v_settings.receivable_account_id is null
+     or v_settings.opening_balance_account_id is null then
+    raise exception 'configure receivable and opening equity accounts first' using errcode = '22023';
+  end if;
+
+  insert into public.contacts(
+    org_id, name, kind, phone, email, currency, credit_limit_minor, notes,
+    created_by, creation_key, request_hash
+  ) values (
+    p_org, v_name, 'customer', null, null, v_currency, 0, v_notes,
+    auth.uid(), p_key, v_request_hash
+  ) returning * into v_contact;
+
+  v_lines := jsonb_build_array(
+    jsonb_build_object(
+      'account_id', v_settings.receivable_account_id,
+      'currency', v_currency,
+      'debit', v_amount::text,
+      'credit', '0'
+    ),
+    jsonb_build_object(
+      'account_id', v_settings.opening_balance_account_id,
+      'currency', v_currency,
+      'debit', '0',
+      'credit', v_amount::text
+    )
+  );
+
+  -- Critical correction: use p_date, never the database session's current_date.
+  v_entry := public.post_journal_entry(
+    p_org,
+    p_branch,
+    p_date,
+    'Opening balance - ' || v_name,
+    p_key || ':opening-gl',
+    v_lines
+  );
+
+  insert into public.contact_transactions(
+    org_id, contact_id, branch_id, account_side, kind, currency,
+    amount_minor, direction, due_date, source_type, source_id,
+    journal_entry_id, idempotency_key, request_hash, created_by
+  ) values (
+    p_org, v_contact.id, p_branch, 'receivable', 'opening_balance', v_currency,
+    v_amount, 1, null, 'opening_balance', v_contact.id,
+    v_entry, p_key || ':opening', v_request_hash, auth.uid()
+  );
+
+  insert into public.audit_logs(org_id, actor, action, entity, entity_id, data)
+  values (
+    p_org, auth.uid(), 'create', 'contact', v_contact.id,
+    jsonb_build_object(
+      'kind', 'customer',
+      'currency', v_currency,
+      'opening_balance_minor', v_amount::text,
+      'opening_side', 'receivable',
+      'entry_date', p_date
+    )
+  );
+
+  return v_contact.id;
+end;
+$function$;
+
+revoke all on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) from public, anon;
+grant execute on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) to authenticated;
+
+comment on function public.post_smart_debt_in(uuid,uuid,date,text,text,text,text,text) is
+  'Creates a customer opening debt and balanced journal using the caller-supplied posting date; idempotent by organization and key.';
+
+commit;
