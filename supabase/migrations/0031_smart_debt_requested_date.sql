@@ -234,7 +234,8 @@ begin
 
   if exists (
     select 1 from public.invoices i
-    where i.org_id = e.org_id and i.journal_entry_id = p_entry
+    where i.org_id = e.org_id
+      and (i.journal_entry_id = p_entry or i.settlement_journal_entry_id = p_entry)
   ) or exists (
     select 1 from public.contact_transactions t
     where t.org_id = e.org_id and t.journal_entry_id = p_entry
