@@ -1531,7 +1531,7 @@ export default function HomePage() {
                                 <div key={l.id} className="flex justify-between border-t border-slate-800/60 pt-1">
                                   <span>{acc ? `${acc.code} - ${acc.name}` : l.account_id}</span>
                                   <span className="font-mono">
-                                    {Number(l.debit) > 0
+                                    {BigInt(String(l.debit ?? "0")) > 0n
                                       ? `مدين ${formatMinor(l.debit, dec)} ${l.currency}`
                                       : `دائن ${formatMinor(l.credit, dec)} ${l.currency}`}
                                   </span>
