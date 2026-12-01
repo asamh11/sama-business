@@ -489,6 +489,10 @@ select isnt(public.create_contact(
  null,null,'500',null,'0',null,null,'e2000000-0000-0000-0000-000000000001','credit-limit-customer-1'
 ),null,'create customer with a configured positive credit limit');
 
+select is((select credit_limit_minor::text from public.contacts
+ where creation_key='credit-limit-customer-1'),'500',
+ 'configured credit limit is persisted on the customer record');
+
 insert into public.products(
  id,org_id,sku,name,currency,price_minor,cost_minor,track_stock,tax_bp
 ) values (
