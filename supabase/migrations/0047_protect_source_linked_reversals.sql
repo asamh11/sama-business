@@ -19,6 +19,7 @@ declare
   v_old_id uuid;
   v_old_hash bytea;
   v_hash bytea;
+  v_source_entry uuid;
 begin
   -- Authorize before acquiring a row lock.
   select * into e
@@ -60,6 +61,10 @@ begin
     return v_old_id;
   end if;
 
+  -- Follow one reversal link so reversing a historical reversal cannot bypass
+  -- the source-document guard and silently re-open its financial effect.
+  v_source_entry := coalesce(e.reverses_entry_id,e.id);
+
   -- A journal-only reversal is unsafe for source-linked operations: their
   -- stock movements, invoice status, party balances, and payment allocations
   -- are immutable and would remain posted. Those documents need dedicated
@@ -67,7 +72,7 @@ begin
   if exists (
     select 1 from public.invoices i
     where i.org_id=e.org_id
-      and (i.journal_entry_id=p_entry or i.settlement_journal_entry_id=p_entry)
+      and (i.journal_entry_id=v_source_entry or i.settlement_journal_entry_id=v_source_entry)
   ) then
     raise exception 'invoice journal entries must be reversed through a document-level credit/refund workflow'
       using errcode = '55000';
@@ -75,7 +80,7 @@ begin
 
   if exists (
     select 1 from public.contact_transactions ct
-    where ct.org_id=e.org_id and ct.journal_entry_id=p_entry
+    where ct.org_id=e.org_id and ct.journal_entry_id=v_source_entry
   ) then
     raise exception 'party ledger entries must be reversed through a contact-ledger reversal workflow'
       using errcode = '55000';
@@ -85,7 +90,7 @@ begin
     select 1 from public.audit_logs al
     where al.org_id=e.org_id
       and al.action='cashbox_transfer'
-      and al.entity_id=p_entry
+      and al.entity_id=v_source_entry
   ) then
     raise exception 'cashbox transfers require a dedicated transfer reversal workflow'
       using errcode = '55000';
@@ -95,7 +100,7 @@ begin
     select 1 from public.audit_logs al
     where al.org_id=e.org_id
       and al.action='inventory_adjustment'
-      and al.data #>> '{result,journal_entry_id}'=p_entry::text
+      and al.data #>> '{result,journal_entry_id}'=v_source_entry::text
   ) then
     raise exception 'inventory adjustments require a compensating stock adjustment'
       using errcode = '55000';
