@@ -258,6 +258,18 @@ select is(
  '-254000',
  'adjustment movement value exactly equals the write-off journal amount'
 );
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   (public.record_inventory_adjustment(
+     current_setting('test.org_id')::uuid,current_setting('test.branch_id')::uuid,
+     current_setting('test.rounding_product_id')::uuid,'-2500',null,
+     'fractional weighted-average write-off',current_date,'ops-adjust-avg-out'
+   )->>'journal_entry_id')::uuid,
+   'reverse-inventory-adjustment-1'
+ )$query$,
+ '55000',null,
+ 'inventory adjustment cannot be reversed without a compensating stock movement'
+);
 select set_config(
  'test.adjustment_entry_id',
  (public.record_inventory_adjustment(
@@ -565,6 +577,14 @@ select is(
    where jl.entry_id=current_setting('test.cash_transfer_entry')::uuid),
   '2',
   'cashbox transfer posts exactly two ledger lines'
+);
+select throws_ok(
+ $query$select public.reverse_journal_entry(
+   current_setting('test.cash_transfer_entry')::uuid,
+   'reverse-cashbox-transfer-1'
+ )$query$,
+ '55000',null,
+ 'cashbox transfer cannot be reversed through the general ledger alone'
 );
 select is(
   (select count(*)::text
